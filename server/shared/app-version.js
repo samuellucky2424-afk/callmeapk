@@ -3,7 +3,7 @@
 // cached ~5 min; fallback: Firestore app_setting_sm/app_version {value:{latestVersion, versionCode, minVersionCode, notes}}.
 import {firebaseRuntime} from './firebase-runtime.js';
 
-const REPO = process.env.GITHUB_RELEASE_REPO || 'samuellucky2424-afk/Morphlysm2';
+const REPO = process.env.GITHUB_RELEASE_REPO || 'samuellucky2424-afk/callmeapk';
 const TTL_MS = 5 * 60 * 1000;
 let cache = {at: 0, value: null};
 

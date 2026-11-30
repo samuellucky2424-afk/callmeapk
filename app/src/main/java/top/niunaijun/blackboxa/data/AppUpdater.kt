@@ -22,7 +22,7 @@ import java.security.MessageDigest
  */
 object AppUpdater {
     private const val RELEASES_LATEST =
-            "https://api.github.com/repos/samuellucky2424-afk/Morphlysm2/releases/latest"
+            "https://api.github.com/repos/samuellucky2424-afk/callmeapk/releases/latest"
 
     data class ReleaseFile(val url: String, val sha256: String, val size: Long)
 

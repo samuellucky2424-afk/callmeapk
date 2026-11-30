@@ -13,7 +13,7 @@ Vercel variables configure the server only. The APK's server URL is compiled
 into `BuildConfig.BACKEND_BASE_URL`. It currently defaults to:
 
 ```text
-https://morphlysm2.vercel.app/api
+https://callmeapk-live.vercel.app/api
 ```
 
 Override it for a different deployment when building:

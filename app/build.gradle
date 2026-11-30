@@ -5,7 +5,7 @@ plugins {
 
 def morphlyBackendUrl = providers.gradleProperty("MORPHLY_BACKEND_BASE_URL")
         .orElse(providers.environmentVariable("MORPHLY_BACKEND_BASE_URL"))
-        .orElse("https://callmeapk.vercel.app/api")
+        .orElse("https://callmeapk-live.vercel.app/api")
         .get()
 def releaseKeystorePath = providers.gradleProperty("MORPHLY_KEYSTORE_FILE")
         .orElse(providers.environmentVariable("MORPHLY_KEYSTORE_FILE"))

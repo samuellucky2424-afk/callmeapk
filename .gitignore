@@ -1,0 +1,50 @@
+*.iml
+*.idea
+.gradle
+/logs/
+/local.properties
+/inspiration
+/.idea/caches
+/.idea/libraries
+/.idea/modules.xml
+/.idea/workspace.xml
+/.idea/navEditor.xml
+/.idea/assetWizardSettings.xml
+.DS_Store
+*.logcat
+.vscode
+/build
+/captures
+.externalNativeBuild
+.cxx
+local.properties
+/app/release/
+
+# IDE / compiler build outputs
+bin/
+**/bin/
+node_modules/
+
+# Local/server secrets
+.env
+.env.*
+!.env.example
+*.jks
+*.keystore
+keystore.properties
+
+# Generated diagnostics and Android packages
+logcat.txt
+*.apk
+*.aab
+
+# Credentials and debug logs
+*.p12
+*.pem
+*.key
+service-account*.json
+*-firebase-adminsdk-*.json
+google-services.json.bak
+firestore-debug.log
+*-debug.log
+/public/

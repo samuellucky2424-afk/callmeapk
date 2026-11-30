@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Morphly brand: green + white. Shared by every screen. -->
+    <color name="morphly_green">#16803D</color>
+    <color name="morphly_green_dark">#11572C</color>
+    <color name="morphly_green_soft">#E8F6EC</color>
+    <color name="morphly_border">#CDE7D4</color>
+    <color name="morphly_bg">#FFFFFF</color>
+    <color name="morphly_surface">#F4FAF5</color>
+
+    <color name="primary">@color/morphly_green</color>
+    <color name="primary_dark">@color/morphly_green_dark</color>
+    <color name="primary_light">#238649</color>
+    <color name="accent">@color/morphly_green</color>
+    <color name="primary_gold">@color/morphly_green</color>
+    <color name="dark_bg">#FFFFFF</color>
+    <color name="primary_text">#212121</color>
+    <color name="secondary_text">#757575</color>
+    <color name="white">#FFFFFFFF</color>
+</resources>

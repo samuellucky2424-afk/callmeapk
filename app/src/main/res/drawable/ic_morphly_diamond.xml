@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="120dp"
+    android:height="120dp"
+    android:viewportWidth="120"
+    android:viewportHeight="120">
+
+    <!-- Gradient Diamond (Rotated rounded square) using inline aapt fill attribute -->
+    <group
+        android:rotation="45"
+        android:pivotX="60"
+        android:pivotY="60">
+        <path
+            android:pathData="M 40,40 h 40 a 10,10 0 0 1 10,10 v 40 a 10,10 0 0 1 -10,10 h -40 a 10,10 0 0 1 -10,-10 v -40 a 10,10 0 0 1 10,-10 z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:startX="40"
+                    android:startY="40"
+                    android:endX="90"
+                    android:endY="90"
+                    android:type="linear">
+                    <!-- Light Green (#7BD498) to Green (#16803D) -->
+                    <item android:offset="0.0" android:color="#7BD498" />
+                    <item android:offset="1.0" android:color="#16803D" />
+                </gradient>
+            </aapt:attr>
+        </path>
+    </group>
+
+</vector>

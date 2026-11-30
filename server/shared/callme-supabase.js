@@ -6,9 +6,8 @@ export function fail(message, status) {
 
 export async function supabase(path, { method = 'GET', token, body, prefer, publicAuth = false } = {}) {
   const secret = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() || process.env.SUPABASE_SECRET_KEY?.trim();
-  if (!secret) fail('Supabase service credentials are missing', 503);
   const key = publicAuth ? process.env.SUPABASE_PUBLISHABLE_KEY?.trim() : secret;
-  if (!key) fail('Supabase public credentials are missing', 503);
+  if (!key) fail(publicAuth ? 'Supabase public credentials are missing' : 'Supabase service credentials are missing', 503);
   const headers = {
     apikey: key,
     'Content-Type': 'application/json',

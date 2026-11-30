@@ -82,9 +82,10 @@ test('a submitted transfer unlocks only after a Supabase administrator approves 
 });
 
 test('sign-up waits for email confirmation and refresh keeps the same Supabase account', async t => {
-  const names = ['SUPABASE_SERVICE_ROLE_KEY', 'SUPABASE_PUBLISHABLE_KEY'];
+  const names = ['SUPABASE_SERVICE_ROLE_KEY', 'SUPABASE_SECRET_KEY', 'SUPABASE_PUBLISHABLE_KEY'];
   const previous = names.map(name => process.env[name]);
-  process.env.SUPABASE_SERVICE_ROLE_KEY = 'mock-service-key';
+  delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+  delete process.env.SUPABASE_SECRET_KEY;
   process.env.SUPABASE_PUBLISHABLE_KEY = 'mock-public-key';
   t.after(() => names.forEach((name, i) => {
     if (previous[i] === undefined) delete process.env[name]; else process.env[name] = previous[i];

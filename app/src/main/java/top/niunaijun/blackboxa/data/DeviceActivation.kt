@@ -4,11 +4,17 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.provider.Settings
+import android.view.Gravity
 import android.widget.EditText
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import org.json.JSONObject
+import top.niunaijun.blackboxa.R
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.concurrent.Executors
@@ -40,8 +46,10 @@ internal object DeviceActivation {
         MaterialAlertDialogBuilder(activity)
             .setTitle("Activate CALL ME")
             .setMessage("A one-time USD 30 crypto purchase activates uploads and app cloning on this device.")
-            .setPositiveButton("Crypto checkout") { _, _ ->
-                request(activity, "methods") { choosePaymentMethod(activity, it, unlocked) }
+            .setPositiveButton("Pay with Bitcoin") { _, _ ->
+                request(activity, "methods") { result ->
+                    result.optJSONObject("method")?.let { paymentDetails(activity, it, unlocked) }
+                }
             }
             .setNeutralButton("Check payment") { _, _ -> checkPayment(activity, unlocked) }
             .setNegativeButton("Enter key") { _, _ ->
@@ -65,53 +73,58 @@ internal object DeviceActivation {
         }
     }
 
-    private fun choosePaymentMethod(activity: AppCompatActivity, result: JSONObject, unlocked: () -> Unit) {
-        val methods = result.optJSONArray("methods")
-        if (methods == null || methods.length() == 0) {
-            Toast.makeText(activity, "There are no active crypto payment methods.", Toast.LENGTH_LONG).show()
-            return
-        }
-        val choices = List(methods.length()) { methods.getJSONObject(it) }
-        val labels = choices.map { "${it.getString("crypto_currency")} ? ${it.getString("network")}" }
-        MaterialAlertDialogBuilder(activity)
-            .setTitle("Choose a crypto network")
-            .setItems(labels.toTypedArray()) { _, index -> paymentDetails(activity, choices[index], unlocked) }
-            .setNegativeButton("Cancel", null)
-            .show()
-    }
-
     private fun paymentDetails(activity: AppCompatActivity, method: JSONObject, unlocked: () -> Unit) {
         val address = method.getString("wallet_address")
-        val currency = method.getString("crypto_currency").uppercase()
-        val network = method.getString("network")
-        val instructions = method.optString("instructions").takeIf { it.isNotBlank() && it != "null" }
-        val message = buildString {
-            append("Send USD 30 worth of $currency on $network to:\n\n$address")
-            if (instructions != null) append("\n\n$instructions")
-            append("\n\nAfter sending, submit the transaction hash for admin review.")
+        if (address != "bc1q6qrjcyhghpfl8uajdydy2885gcg5x0lf033sn3") {
+            Toast.makeText(activity, "Bitcoin checkout is unavailable.", Toast.LENGTH_LONG).show()
+            return
         }
+        val density = activity.resources.displayMetrics.density
+        val inset = (20 * density).toInt()
+        val qrSize = (224 * density).toInt()
+        val content = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(inset, inset, inset, inset)
+            addView(TextView(activity).apply {
+                text = "Send USD 30 worth of BTC on the Bitcoin network."
+                gravity = Gravity.CENTER
+            })
+            addView(ImageView(activity).apply {
+                setImageResource(R.drawable.callme_bitcoin_payment_qr)
+                contentDescription = "Bitcoin payment QR code"
+                scaleType = ImageView.ScaleType.FIT_CENTER
+            }, LinearLayout.LayoutParams(qrSize, qrSize))
+            addView(TextView(activity).apply {
+                text = address
+                gravity = Gravity.CENTER
+                setTextIsSelectable(true)
+            })
+        }
+        val view = ScrollView(activity).apply { addView(content) }
         MaterialAlertDialogBuilder(activity)
-            .setTitle("Manual crypto payment")
-            .setMessage(message)
-            .setPositiveButton("Submit transaction") { _, _ -> submitHash(activity, method, unlocked) }
+            .setTitle("Bitcoin activation payment")
+            .setView(view)
+            .setPositiveButton("I have paid") { _, _ -> submitHash(activity, method, unlocked) }
             .setNeutralButton("Copy address") { _, _ ->
-                copy(activity, "Payment address", address)
+                copy(activity, "Bitcoin address", address)
                 paymentDetails(activity, method, unlocked)
             }.setNegativeButton("Close", null).show()
     }
 
     private fun submitHash(activity: AppCompatActivity, method: JSONObject, unlocked: () -> Unit) {
         val input = EditText(activity).apply {
-            hint = "Transaction hash"
+            hint = "Bitcoin transaction ID"
             setSingleLine()
         }
         val dialog = MaterialAlertDialogBuilder(activity).setTitle("Submit crypto payment").setView(input)
-            .setPositiveButton("Submit", null).setNegativeButton("Back", null).create()
+            .setPositiveButton("Submit for review", null)
+            .setNegativeButton("Back") { _, _ -> paymentDetails(activity, method, unlocked) }.create()
         dialog.setOnShowListener {
             dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).setOnClickListener {
                 val hash = input.text.toString().trim()
-                if (hash.isBlank()) {
-                    input.error = "Enter the transaction hash."
+                if (!hash.matches(Regex("[a-fA-F0-9]{64}"))) {
+                    input.error = "Enter the 64-character Bitcoin transaction ID."
                     return@setOnClickListener
                 }
                 dialog.dismiss()

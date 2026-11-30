@@ -2,7 +2,17 @@ import {requireCallMeAccount} from './callme-account.js';
 import crypto from 'node:crypto';
 import {fail, supabase} from './callme-supabase.js';
 
-const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
+const BITCOIN_METHOD_ID = '7d2cf736-52db-4e55-9578-f1cbd1028a56';
+const BITCOIN_ADDRESS = 'bc1q6qrjcyhghpfl8uajdydy2885gcg5x0lf033sn3';
+
+async function bitcoinMethod() {
+  const rows = await supabase('/rest/v1/payment_methods?select=id,crypto_currency,network,wallet_address&is_active=eq.true&id=eq.' + BITCOIN_METHOD_ID);
+  const method = rows[0];
+  if (method?.crypto_currency !== 'BTC' || method.network !== 'BTC' || method.wallet_address !== BITCOIN_ADDRESS) {
+    fail('Bitcoin checkout is unavailable. Try again shortly.', 503);
+  }
+  return method;
+}
 const credential = /^[a-f0-9]{64}$/;
 const sha256 = value => crypto.createHash('sha256').update(value).digest('hex');
 const equal = (left, right) => typeof left === 'string' && typeof right === 'string' &&
@@ -26,9 +36,7 @@ async function findPayment(device) {
 function normalizedHash(value) {
   if (typeof value !== 'string') return '';
   const hash = value.trim();
-  if (/^(0x)?[a-f\d]{64}$/i.test(hash)) return hash.toLowerCase().replace(/^0x/, '');
-  if (/^[1-9A-HJ-NP-Za-km-z]{80,92}$/.test(hash)) return hash;
-  return '';
+  return /^[a-f\d]{64}$/i.test(hash) ? hash.toLowerCase() : '';
 }
 
 export async function handleDeviceActivation(req, res) {
@@ -40,8 +48,7 @@ export async function handleDeviceActivation(req, res) {
       keySecret();
       const current = await findPayment(device);
       if (current) return res.status(409).json({error:'An activation request already exists. Check its status before sending another payment.'});
-      const methods = await supabase('/rest/v1/payment_methods?select=id,name,crypto_currency,network,wallet_address,instructions&is_active=eq.true&order=sort_order.asc,id.asc');
-      return res.json({ methods, amount: 30 });
+      return res.json({ method: await bitcoinMethod(), amount: 30 });
     }
     if (action === 'verify') {
       const payment = await findPayment(device);
@@ -63,11 +70,12 @@ export async function handleDeviceActivation(req, res) {
     }
     keySecret();
     const txHash = normalizedHash(transactionHash);
-    if (!uuid.test(paymentMethod || '') || !txHash) return res.status(400).json({error:'Choose an active payment method and enter a valid transaction hash.'});
+    if (paymentMethod !== BITCOIN_METHOD_ID || !txHash) return res.status(400).json({error:'Enter a valid Bitcoin transaction ID.'});
     if (payment) {
       if (payment.user_id === user.id && equal(payment.activation_claim_hash, claimHash) && payment.activation_tx_hash === txHash) return res.json({ status: 'submitted' });
       return res.status(409).json({error:'An activation request already exists for this device.'});
     }
+    await bitcoinMethod();
     await supabase('/rest/v1/rpc/submit_callme_activation_payment', {
       method:'POST', body: {p_user:user.id, p_email:user.email, p_device:device, p_claim_hash:claimHash, p_tx_hash:txHash, p_method:paymentMethod},
     });

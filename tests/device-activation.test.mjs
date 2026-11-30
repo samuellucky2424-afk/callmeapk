@@ -6,7 +6,7 @@ import { handleActivationAdmin } from '../server/admin/activation-admin.js';
 
 const device = 'a'.repeat(64);
 const claim = 'b'.repeat(64);
-const method = '40000000-0000-4000-8000-000000000001';
+const method = '7d2cf736-52db-4e55-9578-f1cbd1028a56';
 const user = '40000000-0000-4000-8000-000000000002';
 const admin = '40000000-0000-4000-8000-000000000003';
 const payment = '40000000-0000-4000-8000-000000000004';
@@ -28,7 +28,7 @@ test('a submitted transfer unlocks only after a Supabase administrator approves 
   t.mock.method(globalThis, 'fetch', async (url, {method, headers, body}) => {
     const path = new URL(url);
     let value;
-    if (path.pathname === '/rest/v1/payment_methods') value = [{id:method}];
+    if (path.pathname === '/rest/v1/payment_methods') value = [{id:method,crypto_currency:'BTC',network:'BTC',wallet_address:'bc1q6qrjcyhghpfl8uajdydy2885gcg5x0lf033sn3'}];
     else if (path.pathname === '/rest/v1/users' && method === 'GET') value = [{id:user}];
     else if (path.pathname === '/rest/v1/crypto_payments') value = record && path.searchParams.get('activation_device') === 'eq.' + device ? [record] : [];
     else if (path.pathname === '/rest/v1/rpc/submit_callme_activation_payment') {
@@ -63,8 +63,12 @@ test('a submitted transfer unlocks only after a Supabase administrator approves 
   const anonymous = response();
   await handleDeviceActivation({body:{action:'status',device,claim}},anonymous);
   assert.equal(anonymous.code,401);
+  const checkout = await activate('methods');
+  assert.equal(checkout.method.crypto_currency,'BTC');
+  assert.equal(checkout.amount,30);
+  assert.equal((await activate('submit', {paymentMethod:admin,transactionHash:'c'.repeat(64)})).code,400);
   assert.equal((await activate('submit', {paymentMethod:method,transactionHash:'bad'})).code,400);
-  assert.equal((await activate('submit', {paymentMethod:method,transactionHash:'0x'+'c'.repeat(64)})).status,'submitted');
+  assert.equal((await activate('submit', {paymentMethod:method,transactionHash:'c'.repeat(64)})).status,'submitted');
   assert.equal((await activate('status')).status,'pending');
   await assert.rejects(approve(), {status:403});
   assert.equal((await activate('status')).key,undefined);

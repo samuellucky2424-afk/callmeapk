@@ -78,7 +78,7 @@
         android:text="COPY ACTIVATION KEY"
         android:textColor="#FFFFFF"
         android:textStyle="bold"
-        android:layout_marginBottom="12dp"  app:cornerRadius="2dp"/>
+        android:layout_marginBottom="12dp"  app:cornerRadius="18dp"/>
 
     <Button
         android:id="@+id/btnDialogClose"
@@ -88,6 +88,6 @@
         android:background="@drawable/outlined_button_bg"
         android:text="CLOSE"
         android:textColor="#212121"
-        android:textStyle="bold"  app:cornerRadius="2dp"/>
+        android:textStyle="bold"  app:cornerRadius="18dp"/>
 
 </LinearLayout>

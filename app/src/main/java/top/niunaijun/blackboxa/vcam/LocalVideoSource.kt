@@ -1,4 +1,4 @@
-﻿package top.niunaijun.blackboxa.vcam
+package top.niunaijun.blackboxa.vcam
 
 import android.content.Context
 import android.media.Image
@@ -20,6 +20,13 @@ internal object LocalVideoSource {
         synchronized(lock) {
             worker?.interrupt()
             worker = Thread({ decode(context, uri, onPlayback) }, "CallMeLocalVideo").apply { start() }
+        }
+    }
+
+    fun stop() {
+        synchronized(lock) {
+            worker?.interrupt()
+            worker = null
         }
     }
 

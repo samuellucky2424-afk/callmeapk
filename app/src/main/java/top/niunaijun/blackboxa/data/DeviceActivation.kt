@@ -1,4 +1,4 @@
-﻿package top.niunaijun.blackboxa.data
+package top.niunaijun.blackboxa.data
 
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -9,18 +9,15 @@ import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import org.json.JSONObject
-import top.niunaijun.blackboxa.BuildConfig
-import java.net.HttpURLConnection
-import java.net.URL
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.concurrent.Executors
 
 internal object DeviceActivation {
     private val executor = Executors.newSingleThreadExecutor()
-    @Volatile private var verifiedDevice: String? = null
+    @Volatile private var verifiedIdentity: Pair<String, String>? = null
 
-    fun isActive(context: Context) = verifiedDevice?.let { it == deviceId(context) } == true
+    fun isActive(context: Context) = verifiedIdentity?.let { it.first == CallMeAccount.userId(context) && it.second == deviceId(context) } == true
 
     fun withAccess(activity: AppCompatActivity, unlocked: () -> Unit) {
         val key = prefs(activity).getString("key", null)
@@ -31,12 +28,20 @@ internal object DeviceActivation {
         }
     }
 
+    fun checkOnOpen(activity: AppCompatActivity) {
+        val stored = prefs(activity)
+        if (CallMeAccount.userId(activity) == null || stored.contains("key") || !stored.contains("claim")) return
+        request(activity, "status", silent = true) { result ->
+            if (!prefs(activity).contains("key")) displayApprovedKey(activity, result) {}
+        }
+    }
+
     private fun options(activity: AppCompatActivity, unlocked: () -> Unit) {
         MaterialAlertDialogBuilder(activity)
             .setTitle("Activate CALL ME")
             .setMessage("A one-time USD 30 crypto purchase activates uploads and app cloning on this device.")
             .setPositiveButton("Crypto checkout") { _, _ ->
-                request(activity, "create") { invoice(activity, it.getJSONObject("invoice"), unlocked) }
+                request(activity, "methods") { choosePaymentMethod(activity, it, unlocked) }
             }
             .setNeutralButton("Check payment") { _, _ -> checkPayment(activity, unlocked) }
             .setNegativeButton("Enter key") { _, _ ->
@@ -60,76 +65,128 @@ internal object DeviceActivation {
         }
     }
 
-    private fun invoice(activity: AppCompatActivity, invoice: JSONObject, unlocked: () -> Unit) {
-        val address = invoice.getString("address")
-        val amount = invoice.getString("amount")
-        val currency = invoice.getString("currency").uppercase()
+    private fun choosePaymentMethod(activity: AppCompatActivity, result: JSONObject, unlocked: () -> Unit) {
+        val methods = result.optJSONArray("methods")
+        if (methods == null || methods.length() == 0) {
+            Toast.makeText(activity, "There are no active crypto payment methods.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val choices = List(methods.length()) { methods.getJSONObject(it) }
+        val labels = choices.map { "${it.getString("crypto_currency")} ? ${it.getString("network")}" }
         MaterialAlertDialogBuilder(activity)
-            .setTitle("Crypto activation checkout")
-            .setMessage("Send exactly $amount $currency to:\n\n$address")
-            .setPositiveButton("Check payment") { _, _ -> checkPayment(activity, unlocked) }
+            .setTitle("Choose a crypto network")
+            .setItems(labels.toTypedArray()) { _, index -> paymentDetails(activity, choices[index], unlocked) }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun paymentDetails(activity: AppCompatActivity, method: JSONObject, unlocked: () -> Unit) {
+        val address = method.getString("wallet_address")
+        val currency = method.getString("crypto_currency").uppercase()
+        val network = method.getString("network")
+        val instructions = method.optString("instructions").takeIf { it.isNotBlank() && it != "null" }
+        val message = buildString {
+            append("Send USD 30 worth of $currency on $network to:\n\n$address")
+            if (instructions != null) append("\n\n$instructions")
+            append("\n\nAfter sending, submit the transaction hash for admin review.")
+        }
+        MaterialAlertDialogBuilder(activity)
+            .setTitle("Manual crypto payment")
+            .setMessage(message)
+            .setPositiveButton("Submit transaction") { _, _ -> submitHash(activity, method, unlocked) }
             .setNeutralButton("Copy address") { _, _ ->
                 copy(activity, "Payment address", address)
-                invoice(activity, invoice, unlocked)
+                paymentDetails(activity, method, unlocked)
             }.setNegativeButton("Close", null).show()
+    }
+
+    private fun submitHash(activity: AppCompatActivity, method: JSONObject, unlocked: () -> Unit) {
+        val input = EditText(activity).apply {
+            hint = "Transaction hash"
+            setSingleLine()
+        }
+        val dialog = MaterialAlertDialogBuilder(activity).setTitle("Submit crypto payment").setView(input)
+            .setPositiveButton("Submit", null).setNegativeButton("Back", null).create()
+        dialog.setOnShowListener {
+            dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).setOnClickListener {
+                val hash = input.text.toString().trim()
+                if (hash.isBlank()) {
+                    input.error = "Enter the transaction hash."
+                    return@setOnClickListener
+                }
+                dialog.dismiss()
+                val details = JSONObject().put("paymentMethod", method.getString("id")).put("transactionHash", hash)
+                request(activity, "submit", details = details) {
+                    MaterialAlertDialogBuilder(activity).setTitle("Payment submitted")
+                        .setMessage("An admin will review the transfer. Your activation key will appear when you next open CALL ME after approval.")
+                        .setPositiveButton("OK", null).show()
+                }
+            }
+        }
+        dialog.setOnCancelListener { paymentDetails(activity, method, unlocked) }
+        dialog.show()
     }
 
     private fun checkPayment(activity: AppCompatActivity, unlocked: () -> Unit) {
         request(activity, "status") { result ->
-            val key = result.optString("key")
-            val status = result.optString("status")
-            if (status == "finished" && key.isNotBlank()) {
-                activate(activity, key)
-                MaterialAlertDialogBuilder(activity).setTitle("Device activated")
-                    .setMessage("Save this key to restore activation on this device.\n\n$key")
-                    .setNeutralButton("Copy key") { _, _ -> copy(activity, "Activation key", key); unlocked() }
-                    .setPositiveButton("Continue") { _, _ -> unlocked() }.show()
-            } else {
-                Toast.makeText(activity, "Payment status: ${status.replace('_', ' ')}", Toast.LENGTH_LONG).show()
-                val pending = result.optJSONObject("invoice")
-                if (pending == null) options(activity, unlocked) else invoice(activity, pending, unlocked)
+            if (!displayApprovedKey(activity, result, unlocked)) {
+                val message = when (result.optString("status")) {
+                    "pending" -> "Your payment is awaiting admin approval."
+                    "unavailable" -> "This activation request could not be approved."
+                    else -> "No payment is recorded for this device."
+                }
+                Toast.makeText(activity, message, Toast.LENGTH_LONG).show()
+                options(activity, unlocked)
             }
         }
     }
 
+    private fun displayApprovedKey(activity: AppCompatActivity, result: JSONObject, unlocked: () -> Unit): Boolean {
+        val key = result.optString("key")
+        if (result.optString("status") != "finished" || key.isBlank()) return false
+        activate(activity, key)
+        MaterialAlertDialogBuilder(activity).setTitle("Device activated")
+            .setMessage("Save this key to restore activation on this device.\n\n$key")
+            .setNeutralButton("Copy key") { _, _ -> copy(activity, "Activation key", key); unlocked() }
+            .setPositiveButton("Continue") { _, _ -> unlocked() }
+            .show()
+        return true
+    }
+
     private fun activate(context: Context, key: String) {
         prefs(context).edit().putString("key", key).apply()
-        verifiedDevice = deviceId(context)
+        val user = CallMeAccount.userId(context) ?: return
+        verifiedIdentity = user to deviceId(context)
     }
 
     private fun request(
-        activity: AppCompatActivity, action: String, key: String? = null, onSuccess: (JSONObject) -> Unit
+        activity: AppCompatActivity, action: String, key: String? = null,
+        details: JSONObject = JSONObject(), silent: Boolean = false, onSuccess: (JSONObject) -> Unit
     ) {
         val context = activity.applicationContext
         executor.execute {
             val result = runCatching {
-                val body = JSONObject().put("action", action).put("device", deviceId(context))
+                val body = details.put("action", action).put("device", deviceId(context))
                 if (action == "verify") body.put("key", key) else body.put("claim", checkoutClaim(context))
-                val url = URL("${BuildConfig.BACKEND_BASE_URL}/device-activation")
-                check(url.protocol == "https")
-                val connection = url.openConnection() as HttpURLConnection
-                try {
-                    connection.requestMethod = "POST"
-                    connection.setRequestProperty("Content-Type", "application/json")
-                    connection.connectTimeout = 10000
-                    connection.readTimeout = 20000
-                    connection.doOutput = true
-                    connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
-                    val ok = connection.responseCode in 200..299
-                    val response = (if (ok) connection.inputStream else connection.errorStream)
-                        ?.bufferedReader()?.use { it.readText() }
-                    val json = response?.let { runCatching { JSONObject(it) }.getOrNull() }
-                    if (!ok || json == null) error(json?.optString("error")?.takeIf { it.isNotBlank() }
-                        ?: "Activation service unavailable. Try again shortly.")
-                    json
-                } finally {
-                    connection.disconnect()
-                }
+                val token = CallMeAccount.token(context)
+                    ?: throw CallMeAccount.RequestError(401, "Please log in to CALL ME again.")
+                CallMeAccount.post("device-activation", body, token)
             }
             activity.runOnUiThread {
                 if (!activity.isFinishing && !activity.isDestroyed) {
                     result.fold(onSuccess) {
-                        Toast.makeText(activity, it.message ?: "Activation unavailable.", Toast.LENGTH_LONG).show()
+                        if (it is CallMeAccount.RequestError && it.status == 401 && !silent) {
+                            CallMeAccount.signOut(context)
+                            if (activity is top.niunaijun.blackboxa.view.main.StreamActivity) {
+                                activity.showAccountLogin()
+                            } else {
+                                activity.startActivity(android.content.Intent(activity, top.niunaijun.blackboxa.view.main.StreamActivity::class.java)
+                                    .addFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP))
+                                activity.finish()
+                            }
+                            return@fold
+                        }
+                        if (!silent) Toast.makeText(activity, it.message ?: "Activation unavailable.", Toast.LENGTH_LONG).show()
                     }
                 }
             }
@@ -149,7 +206,8 @@ internal object DeviceActivation {
     }
 
     private fun ByteArray.hex() = joinToString("") { "%02x".format(it) }
-    private fun prefs(context: Context) = context.getSharedPreferences("callme_activation", Context.MODE_PRIVATE)
+    private fun prefs(context: Context) =
+        context.getSharedPreferences("callme_activation_${CallMeAccount.userId(context).orEmpty()}", Context.MODE_PRIVATE)
 
     private fun copy(context: Context, label: String, value: String) {
         context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(label, value))

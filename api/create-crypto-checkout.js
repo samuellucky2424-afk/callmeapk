@@ -1,3 +1,4 @@
+import { handleCallMeAccount } from '../server/shared/callme-account.js';
 import { handleDeviceActivation } from '../server/shared/device-activation.js';
 import crypto from 'crypto';
 import { requireUser } from '../server/shared/firebase.js';
@@ -24,6 +25,7 @@ export default async function handler(req, res) {
   applyHttpHeaders(req, res, 'POST, OPTIONS');
   if (handleOptions(req, res) || !requireMethod(req, res, 'POST')) return;
 
+  if (req.query?.route === 'device-account') return handleCallMeAccount(req, res);
   if (req.query?.route === 'device-activation') return handleDeviceActivation(req, res);
 
   let context;

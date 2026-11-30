@@ -88,6 +88,7 @@
         <activity
             android:name=".view.fake.FollowMyLocationOverlay"
             android:exported="false" />
+        <activity android:name=".view.main.CallMeAuthActivity" android:exported="false" />
         <activity android:name=".view.setting.SettingActivity" />
         <activity android:name=".view.gms.GmsManagerActivity" />
         <activity android:name=".view.main.StreamActivity"

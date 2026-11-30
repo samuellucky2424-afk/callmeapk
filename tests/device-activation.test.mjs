@@ -1,54 +1,104 @@
-﻿import assert from 'node:assert/strict';
+import assert from 'node:assert/strict';
 import test from 'node:test';
+import { handleCallMeAccount } from '../server/shared/callme-account.js';
 import { handleDeviceActivation } from '../server/shared/device-activation.js';
+import { handleActivationAdmin } from '../server/admin/activation-admin.js';
 
-test('activation requires a matching paid invoice and the key works on one device', async () => {
-  const records = new Map();
-  const snapshot = id => ({ data: () => records.get(id) });
-  const db = {
-    collection: () => ({ doc: id => ({ id, get: async () => snapshot(id) }) }),
-    runTransaction: task => task({
-      get: async ref => snapshot(ref.id),
-      set: (ref, data) => records.set(ref.id, data),
-      update: (ref, data) => records.set(ref.id, { ...records.get(ref.id), ...data }),
-    }),
-  };
-  let orderId;
-  let verifiedOrder;
-  let paid = 0;
-  const requestPayment = async (path, body) => {
-    if (!path) {
-      assert.equal(body.price_amount, 30);
-      assert.equal(body.price_currency, 'usd');
-      orderId = body.order_id;
-    } else {
-      assert.equal(path, '/123');
+const device = 'a'.repeat(64);
+const claim = 'b'.repeat(64);
+const method = '40000000-0000-4000-8000-000000000001';
+const user = '40000000-0000-4000-8000-000000000002';
+const admin = '40000000-0000-4000-8000-000000000003';
+const payment = '40000000-0000-4000-8000-000000000004';
+const token = 'mock-admin-token.with-three-parts.signature';
+const buyerToken = 'mock-buyer-token.with-three-parts.signature';
+const response = () => ({ code:200, status(code) { this.code = code; return this; }, json(body) { return body; } });
+
+test('a submitted transfer unlocks only after a Supabase administrator approves it', async t => {
+  const previous = {service:process.env.SUPABASE_SERVICE_ROLE_KEY, hmac:process.env.CALLME_ACTIVATION_KEY_SECRET};
+  process.env.SUPABASE_SERVICE_ROLE_KEY = 'mock-service-key';
+  process.env.CALLME_ACTIVATION_KEY_SECRET = 'a'.repeat(48);
+  t.after(() => {
+    for (const [name, value] of [['SUPABASE_SERVICE_ROLE_KEY', previous.service], ['CALLME_ACTIVATION_KEY_SECRET', previous.hmac]]) {
+      if (value === undefined) delete process.env[name]; else process.env[name] = value;
     }
-    return {
-      payment_id: 123, pay_amount: 31, pay_address: 'test-address', pay_currency: 'usdttrc20',
-      price_amount: 30, price_currency: 'usd', order_id: verifiedOrder || orderId,
-      payment_status: 'finished', actually_paid: paid,
-    };
+  });
+  let record;
+  let authorized = false;
+  t.mock.method(globalThis, 'fetch', async (url, {method, headers, body}) => {
+    const path = new URL(url);
+    let value;
+    if (path.pathname === '/rest/v1/payment_methods') value = [{id:method}];
+    else if (path.pathname === '/rest/v1/users' && method === 'GET') value = [{id:user}];
+    else if (path.pathname === '/rest/v1/crypto_payments') value = record && path.searchParams.get('activation_device') === 'eq.' + device ? [record] : [];
+    else if (path.pathname === '/rest/v1/rpc/submit_callme_activation_payment') {
+      const fields = JSON.parse(body);
+      assert.equal(fields.p_user, user);
+      record = {id:payment, user_id:fields.p_user, status:'pending', activation_device:fields.p_device, activation_claim_hash:fields.p_claim_hash, activation_tx_hash:fields.p_tx_hash};
+      value = payment;
+    } else if (path.pathname === '/auth/v1/user') {
+      if (headers.Authorization === 'Bearer ' + token) {
+        value = {id:admin, email:'admin@example.test', email_confirmed_at:'2026-11-30'};
+      } else {
+        assert.equal(headers.Authorization, 'Bearer ' + buyerToken);
+        value = {id:user,email:'buyer@example.test',email_confirmed_at:'2026-11-30'};
+      }
+    } else if (path.pathname === '/rest/v1/admin_users') value = authorized ? [{user_id:admin,email:'admin@example.test'}] : [];
+    else if (path.pathname === '/rest/v1/rpc/approve_callme_activation_payment') {
+      assert.deepEqual(JSON.parse(body), {p_payment:payment,p_admin:admin});
+      record = {...record, status:'confirmed', activation_approved_at:'2026-11-30'};
+      value = payment;
+    } else assert.fail('Unexpected Supabase request: ' + path.pathname);
+    return Response.json(value);
+  });
+  const activate = async (action, fields = {}) => {
+    const res = response();
+    const body = await handleDeviceActivation({headers:{authorization:'Bearer ' + buyerToken},body:{action,device,claim,...fields}},res);
+    return {code:res.code,...body};
   };
-  const device = 'a'.repeat(64);
-  const claim = 'b'.repeat(64);
-  async function request(action, fields = {}) {
-    const response = { code: 200, status(code) { this.code = code; return this; }, json(body) { return body; } };
-    const body = await handleDeviceActivation({ body: { action, device, claim, ...fields } }, response, {
-      runtime: () => ({ db }), requestPayment,
+  const approve = () => handleActivationAdmin({
+    method:'POST', headers:{'x-morphly-admin':'1',cookie:'__Host-callme_admin=' + token}, body:{id:payment},
+  }, response(), '/activations/approve');
+
+  const anonymous = response();
+  await handleDeviceActivation({body:{action:'status',device,claim}},anonymous);
+  assert.equal(anonymous.code,401);
+  assert.equal((await activate('submit', {paymentMethod:method,transactionHash:'bad'})).code,400);
+  assert.equal((await activate('submit', {paymentMethod:method,transactionHash:'0x'+'c'.repeat(64)})).status,'submitted');
+  assert.equal((await activate('status')).status,'pending');
+  await assert.rejects(approve(), {status:403});
+  assert.equal((await activate('status')).key,undefined);
+  authorized = true;
+  assert.deepEqual(await approve(), {ok:true});
+  assert.equal((await activate('status', {claim:'1'.repeat(64)})).status,'none');
+  const {key} = await activate('status');
+  assert.match(key,/^[a-f0-9]{64}$/);
+  assert.equal((await activate('verify', {key})).active,true);
+  assert.equal((await activate('verify', {key,device:'d'.repeat(64)})).active,false);
+});
+
+test('sign-up waits for email confirmation and refresh keeps the same Supabase account', async t => {
+  const names = ['SUPABASE_SERVICE_ROLE_KEY', 'SUPABASE_PUBLISHABLE_KEY'];
+  const previous = names.map(name => process.env[name]);
+  process.env.SUPABASE_SERVICE_ROLE_KEY = 'mock-service-key';
+  process.env.SUPABASE_PUBLISHABLE_KEY = 'mock-public-key';
+  t.after(() => names.forEach((name, i) => {
+    if (previous[i] === undefined) delete process.env[name]; else process.env[name] = previous[i];
+  }));
+  t.mock.method(globalThis, 'fetch', async (url, {headers, body}) => {
+    assert.equal(headers.apikey,'mock-public-key');
+    if (url.endsWith('/signup')) return Response.json({user:{id:user}});
+    const fields = JSON.parse(body);
+    assert.ok(fields.email === 'buyer@example.test' || fields.refresh_token === 'refresh');
+    return Response.json({
+      access_token:buyerToken, refresh_token:'refresh', expires_in:3600,
+      user:{id:user,email:'buyer@example.test',email_confirmed_at:'2026-11-30'},
     });
-    return { code: response.code, ...body };
-  }
-  assert.equal((await request('create')).invoice.amount, '31');
-  assert.equal((await request('status', { claim: 'c'.repeat(64) })).status, 'none');
-  assert.equal((await request('status')).status, 'partially_paid');
-  paid = 31;
-  verifiedOrder = 'wrong-order';
-  assert.equal((await request('status')).code, 503);
-  verifiedOrder = orderId;
-  const { key } = await request('status');
-  assert.match(key, /^[a-f0-9]{64}$/);
-  assert.equal((await request('status')).key, key);
-  assert.equal((await request('verify', { key })).active, true);
-  assert.equal((await request('verify', { key, device: 'd'.repeat(64) })).active, false);
+  });
+  const credentials = {email:'buyer@example.test',password:'test-password'};
+  assert.deepEqual(await handleCallMeAccount({body:{action:'signup',...credentials}},response()),{confirmationRequired:true});
+  const login = await handleCallMeAccount({body:{action:'login',...credentials}},response());
+  const refresh = await handleCallMeAccount({body:{action:'refresh',refreshToken:'refresh'}},response());
+  assert.equal(login.userId,user);
+  assert.deepEqual(refresh,login);
 });

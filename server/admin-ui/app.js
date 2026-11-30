@@ -5,7 +5,7 @@
 const $ = (s, el = document) => el.querySelector(s);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 try {localStorage.removeItem('morphly_admin');} catch {}
-const store = {get: () => JSON.parse(sessionStorage.getItem('morphly_admin_ui') || 'null'), set: v => sessionStorage.setItem('morphly_admin_ui', JSON.stringify({email: v.email})), clear: () => sessionStorage.removeItem('morphly_admin_ui')};
+const store = {get: () => JSON.parse(sessionStorage.getItem('morphly_admin_ui') || 'null'), set: v => sessionStorage.setItem('morphly_admin_ui', JSON.stringify({email: v.email, mode: v.mode})), clear: () => sessionStorage.removeItem('morphly_admin_ui')};
 const pageMode = document.body?.dataset?.page || 'spa';
 let state = {page: (location.hash.slice(1) || 'overview'), cur: 'NGN', search: ''};
 
@@ -69,23 +69,37 @@ const I = {
   errors: '<path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18v.5"/>', referrals: '<circle cx="6" cy="12" r="3"/><circle cx="18" cy="6" r="3"/><circle cx="18" cy="18" r="3"/><path d="M8.6 10.6l6.8-3.2M8.6 13.4l6.8 3.2"/>',
   audit: '<path d="M9 3h6l1 2h3v16H5V5h3zM9 11h6M9 15h6"/>', packages: '<path d="M21 8l-9-5-9 5 9 5 9-5zM3 8v8l9 5 9-5V8M12 13v8"/>', settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.6 1.6 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.6 1.6 0 00-2.7 1.1V21a2 2 0 11-4 0v-.1A1.6 1.6 0 009 19.4a1.6 1.6 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1A1.6 1.6 0 003 14.2H3a2 2 0 110-4h.1A1.6 1.6 0 004.6 9 1.6 1.6 0 004.3 7.2l-.1-.1a2 2 0 112.8-2.8l.1.1A1.6 1.6 0 009 4.6 1.6 1.6 0 0010 3.1V3a2 2 0 114 0v.1a1.6 1.6 0 001 1.5 1.6 1.6 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.6 1.6 0 00-.3 1.8V9a1.6 1.6 0 001.5 1H21a2 2 0 110 4h-.1a1.6 1.6 0 00-1.5 1z"/>',
 };
-const ico = k => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${I[k]}</svg>`;
-const NAV = [['Dashboards', [['overview', 'Overview'], ['releases', 'Releases'], ['performance', 'Performance'], ['errors', 'Errors']]], ['Business', [['users', 'Users'], ['purchases', 'Purchases'], ['referrals', 'Referrals']]], ['Configuration', [['packages', 'Packages'], ['settings', 'Settings'], ['audit', 'Audit log']]]];
-const TITLE = Object.fromEntries(NAV.flatMap(([, l]) => l));
+const ico = k => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${I[k] || I.purchases || ""}</svg>`;
+const LEGACY_NAV = [['Dashboards', [['overview', 'Overview'], ['releases', 'Releases'], ['performance', 'Performance'], ['errors', 'Errors']]], ['Business', [['users', 'Users'], ['purchases', 'Purchases'], ['referrals', 'Referrals']]], ['Configuration', [['packages', 'Packages'], ['settings', 'Settings'], ['audit', 'Audit log']]]];
+const TITLE = {...Object.fromEntries(LEGACY_NAV.flatMap(([, l]) => l)), activations: 'Device activation'};
 
 function shell(inner) {
   const s = store.get() || {email: 'admin@morphly.app'};
-  return `<div class="app"><aside class="side"><div class="brand"><div class="logo">M</div><span>Morphly Admin</span></div>
-  ${NAV.map(([sec, items]) => `<div class="sec">${sec}</div>${items.map(([k, l]) => `<a class="nav ${state.page === k ? 'on' : ''}" href="#${k}">${ico(k)}<span>${l}</span></a>`).join('')}`).join('')}
-  <div class="foot">Live · Firestore nova-8fb74<br>2 credits / second</div></aside>
-  <main class="main"><header class="top"><div class="crumb">Dashboards / <b>${TITLE[state.page] || ''}</b></div>
-  <label class="search">⌕<input id="q" placeholder="Search users, email, code" value="${esc(state.search)}"></label>
+  return `<div class="app"><aside class="side"><div class="brand"><div class="logo">M</div><span>CALL ME Admin</span></div>
+  ${(s.mode === 'activation' ? [['Payments', [['activations', 'Device activation']]]] : LEGACY_NAV).map(([sec, items]) => `<div class="sec">${sec}</div>${items.map(([k, l]) => `<a class="nav ${state.page === k ? 'on' : ''}" href="#${k}">${ico(k)}<span>${l}</span></a>`).join('')}`).join('')}
+  </aside>
+  <main class="main"><header class="top"><div class="crumb"><b>${TITLE[state.page] || ''}</b></div>
+  ${s.mode === 'activation' ? '' : `<label class="search"><input id="q" placeholder="Search users, email, code" value="${esc(state.search)}"></label>`}
   <button class="btn" id="reload">Refresh</button><div class="avatar" title="${esc(s.email)}">${initials(s.email)}</div><button class="btn" id="logout">Sign out</button></header>
   <section class="content" id="content">${inner}</section></main></div>`;
 }
 
 /* ---------- pages ---------- */
 const P = {};
+P.activations = async () => {
+  const {pending, approved} = await api('/activations');
+  const columns = ['Submitted', 'Amount', 'Network', 'Transaction hash', 'Receiving wallet', 'Action'];
+  const rows = (items, review) => items.map(payment => [
+    date(payment.created_at), esc(payment.currency) + ' ' + esc(payment.amount) + ' in ' + esc(payment.crypto_currency),
+    esc(payment.activation_network), '<code>' + esc(payment.activation_tx_hash) + '</code>',
+    '<code>' + esc(payment.activation_destination) + '</code>',
+    review ? '<button class="btn p s" data-approve-activation="' + esc(payment.id) + '">Confirm payment</button>' : pill('verified'),
+  ]);
+  return '<div class="card"><h3>Pending activation payments</h3><p>Check the amount, network and receiving wallet against the on-chain transaction before confirming.</p>' +
+    table(columns, rows(pending, true)) + '</div><div class="card"><h3>Recently approved</h3>' +
+    table(columns, rows(approved, false)) + '</div>';
+};
+
 P.overview = async () => {
   const d = await api('/overview?days=30'), k = d.kpis; state.cur = k.currency || 'NGN';
   const card = (l, v, sub) => `<div class="kpi"><div class="l">${l}</div><div class="v">${v}</div><div class="d">${sub}</div></div>`;
@@ -186,6 +200,21 @@ P.settings = async () => {
 
 /* ---------- actions ---------- */
 function bind() {
+  document.querySelectorAll('[data-approve-activation]').forEach(button => {
+    button.onclick = async () => {
+      if (!confirm('Confirm that this crypto transfer has settled? This activates the device.')) return;
+      button.disabled = true;
+      try {
+        await api('/activations/approve', {method:'POST', body:{id:button.dataset.approveActivation}});
+        toast('Payment confirmed and device activated.');
+        await go('activations');
+      } catch (error) {
+        toast(error.message);
+        button.disabled = false;
+      }
+    };
+  });
+
   $('#logout')?.addEventListener('click', async () => {try {await api('/logout', {method: 'POST'});} catch {} store.clear(); if (pageMode === 'dashboard' || pageMode === 'login') {location.replace('/admin/login'); return;} render();});
   $('#reload')?.addEventListener('click', () => go(state.page));
   $('#q')?.addEventListener('keydown', e => {if (e.key === 'Enter') {state.search = e.target.value; location.hash = 'users'; go('users');}});
@@ -223,13 +252,13 @@ function creditModal(u) {
 }
 function paint(html) {if (html != null) $('#content').innerHTML = html;}
 async function go(page) {
-  state.page = P[page] ? page : 'overview'; document.getElementById('root').innerHTML = shell('<div class="empty">Loading…</div>');
+  state.page = store.get()?.mode === 'activation' ? 'activations' : P[page] ? page : 'overview'; document.getElementById('root').innerHTML = shell('<div class="empty">Loading…</div>');
   try {$('#content').innerHTML = await P[state.page]();} catch (e) {$('#content').innerHTML = `<div class="err">${esc(e.message)}</div>`;}
   bind();
 }
 function loginView() {
-  document.getElementById('root').innerHTML = `<div class="login"><div class="art"><div class="brand" style="padding:0"><div class="logo" style="background:#fff;color:#16803d">M</div><span>Morphly</span></div><div><h2>Run every part of Morphly from one place.</h2><p>Users, credits, payments, streams and errors, live from Firestore.</p></div><small style="opacity:.7">Admins only · access is limited to approved emails</small></div>
-  <div class="box"><form id="lf"><div class="logo">M</div><h1>Sign in to Admin</h1><div class="sub">Use your Morphly administrator account</div><div id="le"></div>
+  document.getElementById('root').innerHTML = `<div class="login"><div class="art"><div class="brand" style="padding:0"><div class="logo" style="background:#fff;color:#16803d">M</div><span>CALL ME</span></div><div><h2>Review CALL ME activation payments.</h2><p>Confirm manual crypto transfers and release device activation keys.</p></div><small style="opacity:.7">Admins only · access is limited to approved emails</small></div>
+  <div class="box"><form id="lf"><div class="logo">M</div><h1>Sign in to Admin</h1><div class="sub">Use your CALL ME administrator account</div><div id="le"></div>
   <input class="f" id="le-mail" type="email" placeholder="Email" autocomplete="username" required><input class="f" id="le-pw" type="password" placeholder="Password" autocomplete="current-password" required><button class="btn p" style="padding:12px">Sign in</button></form></div></div>`;
   $('#lf').onsubmit = async e => {e.preventDefault(); try {
     const r = await fetch('/api/admin/login', {method: 'POST', credentials: 'same-origin', headers: {'Content-Type': 'application/json', 'X-Morphly-Admin': '1'}, body: JSON.stringify({email: $('#le-mail').value, password: $('#le-pw').value})});
@@ -258,5 +287,14 @@ async function render() {
 }
 window.addEventListener('hashchange', () => store.get() && go(location.hash.slice(1)));
 
+document.addEventListener('click', event => {
+  const button = event.target.closest('button');
+  if (!button || button.disabled) return;
+  button.classList.remove('click-shake');
+  requestAnimationFrame(() => {
+    button.classList.add('click-shake');
+    button.addEventListener('animationend', () => button.classList.remove('click-shake'), {once:true});
+  });
+}, true);
 render();
 })();

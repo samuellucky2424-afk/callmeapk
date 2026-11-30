@@ -1,6 +1,6 @@
 // HTML shells for /admin/login and /admin. The dashboard document is sent only after
 // requireAdmin accepts the session cookie. Account data stays in /api/admin.
-import {requireAdmin} from './firestore-admin.js';
+import {requireActivationAdmin as requireAdmin} from './activation-admin.js';
 
 const PAGE_CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'";
 
@@ -18,7 +18,7 @@ export function pageDecision(kind, error) {
 
 export function renderAdminDocument(page) {
   if (page !== 'login' && page !== 'dashboard') throw new Error('Unknown admin page');
-  const title = page === 'login' ? 'Sign in · Morphly Admin' : 'Morphly Admin';
+  const title = page === 'login' ? 'Sign in · CALL ME Admin' : 'CALL ME Admin';
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${title}</title><meta name="robots" content="noindex,nofollow"><link rel="stylesheet" href="/lucky/privatelife/logs/styles.css">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">

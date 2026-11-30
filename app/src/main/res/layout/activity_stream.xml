@@ -122,7 +122,7 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="MORPHLY"
+                            android:text="@string/app_name"
                             android:textColor="#FFFFFF"
                             android:textSize="22sp"
                             android:textStyle="bold"
@@ -131,7 +131,7 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Live Face Swap"
+                            android:text="Virtual Camera"
                             android:textColor="#DDF2E3"
                             android:textSize="12sp" />
                     </LinearLayout>
@@ -242,7 +242,7 @@
                         android:layout_alignParentStart="true"
                         android:layout_alignParentBottom="true"
                         android:layout_margin="12dp"
-                        app:cardCornerRadius="10dp"
+                        app:cardCornerRadius="18dp"
                         app:cardBackgroundColor="#000000"
                         app:cardElevation="4dp">
 
@@ -526,7 +526,7 @@
                                 android:textColor="#FFFFFF"
                                 android:textSize="15sp"
                                 android:textStyle="bold"
-                                app:cornerRadius="14dp" />
+                                app:cornerRadius="21dp" />
 
                             <Button
                                 android:id="@+id/btnStopStream"
@@ -539,7 +539,7 @@
                                 android:textColor="#9E9E9E"
                                 android:textSize="15sp"
                                 android:textStyle="bold"
-                                app:cornerRadius="14dp" />
+                                app:cornerRadius="21dp" />
                         </LinearLayout>
                         </LinearLayout>
                     </LinearLayout>
@@ -703,7 +703,7 @@
                 android:textColor="#146C35"
                 android:textSize="11sp"
                 android:textStyle="bold"
-                app:cornerRadius="12dp" />
+                app:cornerRadius="19dp" />
 
             <Button
                 android:id="@+id/btnDashboardClonedApps"
@@ -715,7 +715,7 @@
                 android:textColor="#FFFFFF"
                 android:textSize="11sp"
                 android:textStyle="bold"
-                app:cornerRadius="12dp" />
+                app:cornerRadius="19dp" />
         </LinearLayout>
 
         <com.google.android.material.floatingactionbutton.FloatingActionButton
@@ -1043,7 +1043,7 @@
                             android:textColor="#212121"
                             android:textSize="10sp"
                             android:textStyle="bold"
-                            android:paddingHorizontal="12dp"  app:cornerRadius="2dp"/>
+                            android:paddingHorizontal="12dp"  app:cornerRadius="18dp"/>
 
                     </RelativeLayout>
 
@@ -1068,7 +1068,7 @@
                     android:textColor="#212121"
                     android:textSize="13sp"
                     android:textStyle="bold"
-                    android:layout_marginBottom="12dp"  app:cornerRadius="2dp"/>
+                    android:layout_marginBottom="12dp"  app:cornerRadius="18dp"/>
 
                 <!-- Buy Credits removed from Account -->
                 <Button
@@ -1088,7 +1088,7 @@
                     android:textColor="#212121"
                     android:textSize="13sp"
                     android:textStyle="bold"
-                    android:layout_marginBottom="12dp"  app:cornerRadius="2dp"/>
+                    android:layout_marginBottom="12dp"  app:cornerRadius="18dp"/>
 
                 <!-- Terms and Policies Button -->
                 <Button
@@ -1101,7 +1101,7 @@
                     android:textColor="#212121"
                     android:textSize="13sp"
                     android:textStyle="bold"
-                    android:layout_marginBottom="24dp"  app:cornerRadius="2dp"/>
+                    android:layout_marginBottom="24dp"  app:cornerRadius="18dp"/>
 
 
             </LinearLayout>
@@ -1130,7 +1130,7 @@
                 android:textColor="#FFFFFF"
                 android:textSize="10.5sp"
                 android:textStyle="bold"
-                android:layout_marginEnd="8dp"  app:cornerRadius="2dp"/>
+                android:layout_marginEnd="8dp"  app:cornerRadius="18dp"/>
 
             <Button
                 android:id="@+id/btnAccountClonedApps"
@@ -1142,7 +1142,7 @@
                 android:text="CLONED APPS"
                 android:textColor="#212121"
                 android:textSize="11sp"
-                android:textStyle="bold"  app:cornerRadius="2dp"/>
+                android:textStyle="bold"  app:cornerRadius="18dp"/>
 
         </LinearLayout>
 
@@ -1361,7 +1361,7 @@
                 android:textColor="#FFFFFF"
                 android:textSize="10.5sp"
                 android:textStyle="bold"
-                android:layout_marginEnd="8dp"  app:cornerRadius="2dp"/>
+                android:layout_marginEnd="8dp"  app:cornerRadius="18dp"/>
 
             <Button
                 android:id="@+id/btnWelcomeClonedApps"
@@ -1373,7 +1373,7 @@
                 android:text="CLONED APPS"
                 android:textColor="#212121"
                 android:textSize="11sp"
-                android:textStyle="bold"  app:cornerRadius="2dp"/>
+                android:textStyle="bold"  app:cornerRadius="18dp"/>
 
         </LinearLayout>
 
@@ -1425,7 +1425,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="8dp"
-                    android:text="MORPHLY"
+                    android:text="@string/app_name"
                     android:textColor="#16803D"
                     android:textSize="14sp"
                     android:textStyle="bold"
@@ -1607,7 +1607,7 @@
                             android:textColor="#FFFFFF"
                             android:textSize="11sp"
                             android:textStyle="bold"
-                            app:cornerRadius="2dp"
+                            app:cornerRadius="18dp"
                             android:padding="0dp" />
 
                     </LinearLayout>
@@ -1725,7 +1725,7 @@
                             android:textColor="#FFFFFF"
                             android:textSize="11sp"
                             android:textStyle="bold"
-                            app:cornerRadius="2dp"
+                            app:cornerRadius="18dp"
                             android:padding="0dp" />
 
                     </LinearLayout>
@@ -1849,7 +1849,7 @@
                             android:textColor="#FFFFFF"
                             android:textSize="11sp"
                             android:textStyle="bold"
-                            app:cornerRadius="2dp"
+                            app:cornerRadius="18dp"
                             android:padding="0dp" />
 
                     </LinearLayout>
@@ -1964,7 +1964,7 @@
                             android:textColor="#FFFFFF"
                             android:textSize="11sp"
                             android:textStyle="bold"
-                            app:cornerRadius="2dp"
+                            app:cornerRadius="18dp"
                             android:padding="0dp" />
 
                     </LinearLayout>
@@ -2013,7 +2013,7 @@
                 android:textSize="10.5sp"
                 android:textStyle="bold"
                 android:layout_marginEnd="8dp"
-                app:cornerRadius="2dp" />
+                app:cornerRadius="18dp" />
 
             <Button
                 android:id="@+id/btnStarterClonedApps"
@@ -2026,7 +2026,7 @@
                 android:textColor="#212121"
                 android:textSize="11sp"
                 android:textStyle="bold"
-                app:cornerRadius="2dp" />
+                app:cornerRadius="18dp" />
 
         </LinearLayout>
 
@@ -2268,7 +2268,7 @@
                     android:textStyle="bold"
                     android:letterSpacing="0.08"
                     android:layout_marginBottom="8dp"
-                    app:cornerRadius="2dp" />
+                    app:cornerRadius="18dp" />
 
                 <!-- Back to plans selection -->
                 <Button
@@ -2282,7 +2282,7 @@
                     android:textSize="12.5sp"
                     android:textStyle="bold"
                     android:layout_marginTop="24dp"
-                    app:cornerRadius="2dp" />
+                    app:cornerRadius="18dp" />
 
             </LinearLayout>
 
@@ -2311,7 +2311,7 @@
                 android:textSize="10.5sp"
                 android:textStyle="bold"
                 android:layout_marginEnd="8dp"
-                app:cornerRadius="2dp" />
+                app:cornerRadius="18dp" />
 
             <Button
                 android:id="@+id/btnPaymentClonedApps"
@@ -2324,7 +2324,7 @@
                 android:textColor="#212121"
                 android:textSize="11sp"
                 android:textStyle="bold"
-                app:cornerRadius="2dp" />
+                app:cornerRadius="18dp" />
 
         </LinearLayout>
 
@@ -2431,7 +2431,7 @@
                         android:textColor="#212121"
                         android:textSize="11sp"
                         android:textStyle="bold"
-                        android:paddingHorizontal="16dp"  app:cornerRadius="2dp"/>
+                        android:paddingHorizontal="16dp"  app:cornerRadius="18dp"/>
 
                     <TextView
                         android:layout_width="wrap_content"
@@ -2472,7 +2472,7 @@
                         android:textColor="#FFFFFF"
                         android:textSize="13sp"
                         android:textStyle="bold"
-                        android:layout_marginBottom="12dp"  app:cornerRadius="2dp"/>
+                        android:layout_marginBottom="12dp"  app:cornerRadius="18dp"/>
 
                     <Button
                         android:id="@+id/btnActivationPayCrypto"
@@ -2482,7 +2482,7 @@
                         android:text="₿ PAY $75 • CRYPTO"
                         android:textColor="#FFFFFF"
                         android:textSize="13sp"
-                        android:textStyle="bold"  app:cornerRadius="2dp"/>
+                        android:textStyle="bold"  app:cornerRadius="18dp"/>
 
                 </LinearLayout>
 
@@ -2544,7 +2544,7 @@
                         android:text="ACTIVATE LICENSE"
                         android:textColor="#FFFFFF"
                         android:textSize="14sp"
-                        android:textStyle="bold"  app:cornerRadius="2dp"/>
+                        android:textStyle="bold"  app:cornerRadius="18dp"/>
 
                 </LinearLayout>
 
@@ -2573,7 +2573,7 @@
                     android:textColor="#212121"
                     android:textSize="13sp"
                     android:textStyle="bold"
-                    android:layout_marginBottom="12dp"  app:cornerRadius="2dp"/>
+                    android:layout_marginBottom="12dp"  app:cornerRadius="18dp"/>
 
                 <!-- Logout Link -->
                 <TextView
@@ -2615,7 +2615,7 @@
                 android:textColor="#FFFFFF"
                 android:textSize="10.5sp"
                 android:textStyle="bold"
-                android:layout_marginEnd="8dp"  app:cornerRadius="2dp"/>
+                android:layout_marginEnd="8dp"  app:cornerRadius="18dp"/>
 
             <Button
                 android:id="@+id/btnActivationClonedApps"
@@ -2627,7 +2627,7 @@
                 android:text="CLONED APPS"
                 android:textColor="#212121"
                 android:textSize="11sp"
-                android:textStyle="bold"  app:cornerRadius="2dp"/>
+                android:textStyle="bold"  app:cornerRadius="18dp"/>
 
         </LinearLayout>
 

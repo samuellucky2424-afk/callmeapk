@@ -1,113 +1,82 @@
+import {requireCallMeAccount} from './callme-account.js';
 import crypto from 'node:crypto';
-import { firebaseRuntime } from './firebase-runtime.js';
+import {fail, supabase} from './callme-supabase.js';
 
-const PRICE = 30;
-const TERMINAL = new Set(['expired', 'failed', 'refunded']);
-const digest = value => crypto.createHash('sha256').update(value).digest('hex');
+const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
+const credential = /^[a-f0-9]{64}$/;
+const sha256 = value => crypto.createHash('sha256').update(value).digest('hex');
+const equal = (left, right) => typeof left === 'string' && typeof right === 'string' &&
+  left.length === right.length && crypto.timingSafeEqual(Buffer.from(left), Buffer.from(right));
 
-async function provider(path, body) {
-  const apiKey = process.env.NOWPAYMENTS_API_KEY?.trim();
-  if (!apiKey) throw new Error('Crypto activation is unavailable.');
-  const response = await fetch(`https://api.nowpayments.io/v1/payment${path}`, {
-    method: body ? 'POST' : 'GET',
-    headers: { 'x-api-key': apiKey, 'Content-Type': 'application/json' },
-    body: body ? JSON.stringify(body) : undefined,
-    signal: AbortSignal.timeout(15000),
-  });
-  if (!response.ok) throw new Error('Crypto provider is unavailable. Try again shortly.');
-  return response.json();
+function keySecret() {
+  const value = process.env.CALLME_ACTIVATION_KEY_SECRET?.trim();
+  if (!value || value.length < 32) fail('Device activation is unavailable.', 503);
+  return value;
 }
 
-export async function handleDeviceActivation(req, res, { runtime = firebaseRuntime, requestPayment = provider } = {}) {
-  const { action, device, claim, key } = req.body || {};
-  if (typeof device !== 'string' || !/^[a-f0-9]{64}$/.test(device)) {
-    return res.status(400).json({ error: 'Invalid device ID.' });
-  }
-  if (action !== 'verify' && (typeof claim !== 'string' || !/^[a-f0-9]{64}$/.test(claim))) {
-    return res.status(400).json({ error: 'Invalid checkout credentials.' });
-  }
+function activationKey(payment) {
+  return crypto.createHmac('sha256', keySecret()).update(`${payment.id}:${payment.activation_device}`).digest('hex');
+}
 
+async function findPayment(device) {
+  const rows = await supabase('/rest/v1/crypto_payments?select=id,user_id,activation_device,activation_claim_hash,activation_tx_hash,activation_approved_at,status&activation_device=eq.' + device + '&limit=1');
+  return rows[0];
+}
+
+function normalizedHash(value) {
+  if (typeof value !== 'string') return '';
+  const hash = value.trim();
+  if (/^(0x)?[a-f\d]{64}$/i.test(hash)) return hash.toLowerCase().replace(/^0x/, '');
+  if (/^[1-9A-HJ-NP-Za-km-z]{80,92}$/.test(hash)) return hash;
+  return '';
+}
+
+export async function handleDeviceActivation(req, res) {
+  const { action, device, claim, key, paymentMethod, transactionHash } = req.body || {};
+  if (typeof device !== 'string' || !credential.test(device)) return res.status(400).json({error:'Invalid device ID.'});
   try {
-    const { db } = runtime();
-    const license = db.collection('device_activation_sm').doc(device);
+    const user = await requireCallMeAccount(req);
+    if (action === 'methods') {
+      keySecret();
+      const current = await findPayment(device);
+      if (current) return res.status(409).json({error:'An activation request already exists. Check its status before sending another payment.'});
+      const methods = await supabase('/rest/v1/payment_methods?select=id,name,crypto_currency,network,wallet_address,instructions&is_active=eq.true&order=sort_order.asc,id.asc');
+      return res.json({ methods, amount: 30 });
+    }
     if (action === 'verify') {
-      const current = (await license.get()).data();
-      const valid = typeof key === 'string' && /^[a-f0-9]{64}$/.test(key) &&
-        current?.status === 'finished' && current.keyHash === digest(key);
-      return res.json({ active: valid });
+      const payment = await findPayment(device);
+      const active = Boolean(payment?.user_id === user.id && payment.activation_approved_at && payment.status === 'confirmed' &&
+        typeof key === 'string' && credential.test(key) && equal(key, activationKey(payment)));
+      return res.json({ active });
     }
+    if (!['status', 'submit'].includes(action)) return res.status(400).json({error:'Invalid activation action.'});
+    if (typeof claim !== 'string' || !credential.test(claim)) return res.status(400).json({error:'Invalid activation credentials.'});
 
-    const claimHash = digest(claim);
-    if (action === 'create') {
-      const order = await db.runTransaction(async tx => {
-        const current = (await tx.get(license)).data();
-        if (current?.status === 'finished') return { blocked: true };
-        if (current && !TERMINAL.has(current.status)) {
-          if (current.claimHash !== claimHash && current.paymentId) return { blocked: true };
-          if (current.paymentId) return { invoice: current.invoice };
-          if (Date.now() - current.createdAt < 30_000) return { busy: true };
-        }
-        const orderId = `callme_activation_${crypto.randomUUID()}`;
-        tx.set(license, { orderId, claimHash, status: 'creating', createdAt: Date.now() });
-        return { orderId };
-      });
-      if (order.blocked) return res.status(409).json({ error: 'A purchase already exists for this device. Use its activation key or original checkout.' });
-      if (order.busy) return res.status(409).json({ error: 'Checkout is being prepared. Try again shortly.' });
-      if (order.invoice) return res.json({ invoice: order.invoice });
-      const payment = await requestPayment('', {
-        price_amount: PRICE, price_currency: 'usd', is_fixed_rate: true,
-        pay_currency: process.env.NOWPAYMENTS_PAY_CURRENCY?.trim().toLowerCase() || 'usdttrc20',
-        order_id: order.orderId, order_description: 'CALL ME device activation',
-      });
-      const invoice = {
-        address: payment.pay_address, amount: String(payment.pay_amount || ''),
-        currency: payment.pay_currency, expiresAt: payment.expiration_estimate_date || null,
-      };
-      const paymentId = String(payment.payment_id || '');
-      if (!/^\d+$/.test(paymentId) || !invoice.address || !(Number(invoice.amount) > 0) || !invoice.currency) {
-        throw new Error('Crypto provider returned an incomplete checkout.');
+    const payment = await findPayment(device);
+    const claimHash = sha256(claim);
+    if (action === 'status') {
+      if (!payment || payment.user_id !== user.id || !equal(payment.activation_claim_hash, claimHash)) return res.json({ status: 'none' });
+      if (payment.activation_approved_at && payment.status === 'confirmed') {
+        return res.json({ status: 'finished', key: activationKey(payment) });
       }
-      await db.runTransaction(async tx => {
-        const current = (await tx.get(license)).data();
-        if (current?.orderId !== order.orderId) throw new Error('Checkout changed. Please retry.');
-        tx.update(license, { paymentId, invoice, status: 'waiting' });
-      });
-      return res.json({ invoice });
+      return res.json({ status: payment.status === 'pending' ? 'pending' : 'unavailable' });
     }
-
-    if (action !== 'status') return res.status(400).json({ error: 'Invalid activation action.' });
-    const order = (await license.get()).data();
-    if (!order || order.claimHash !== claimHash) return res.json({ status: 'none' });
-    if (order.status === 'finished') return res.json({ status: order.status, key: order.key });
-    if (!order.paymentId || TERMINAL.has(order.status)) return res.json({ status: order.status });
-
-    const payment = await requestPayment(`/${order.paymentId}`);
-    if (String(payment.payment_id) !== order.paymentId || payment.order_id !== order.orderId ||
-        Number(payment.price_amount) !== PRICE || String(payment.price_currency).toLowerCase() !== 'usd' ||
-        String(payment.pay_currency).toLowerCase() !== order.invoice.currency.toLowerCase() ||
-        payment.pay_address !== order.invoice.address) {
-      throw new Error('Crypto payment details did not match this activation.');
+    keySecret();
+    const txHash = normalizedHash(transactionHash);
+    if (!uuid.test(paymentMethod || '') || !txHash) return res.status(400).json({error:'Choose an active payment method and enter a valid transaction hash.'});
+    if (payment) {
+      if (payment.user_id === user.id && equal(payment.activation_claim_hash, claimHash) && payment.activation_tx_hash === txHash) return res.json({ status: 'submitted' });
+      return res.status(409).json({error:'An activation request already exists for this device.'});
     }
-    const status = String(payment.payment_status || '');
-    if (status === 'finished' && !(Number(payment.actually_paid) >= Number(order.invoice.amount))) {
-      return res.json({ status: 'partially_paid', invoice: order.invoice });
-    }
-    if (status !== 'finished' && !TERMINAL.has(status)) return res.json({ status, invoice: order.invoice });
-    const result = await db.runTransaction(async tx => {
-      const current = (await tx.get(license)).data();
-      if (current?.orderId !== order.orderId) return { status: 'none' };
-      if (current.status === 'finished') return { status: 'finished', key: current.key };
-      if (status !== 'finished') {
-        tx.update(license, { status });
-        return { status };
-      }
-      const activationKey = crypto.randomBytes(32).toString('hex');
-      tx.update(license, { status, key: activationKey, keyHash: digest(activationKey), activatedAt: Date.now() });
-      return { status, key: activationKey };
+    await supabase('/rest/v1/rpc/submit_callme_activation_payment', {
+      method:'POST', body: {p_user:user.id, p_email:user.email, p_device:device, p_claim_hash:claimHash, p_tx_hash:txHash, p_method:paymentMethod},
     });
-    return res.json(result);
+    return res.json({ status: 'submitted' });
   } catch (error) {
-    console.error('Device activation failed:', error.message);
-    return res.status(503).json({ error: 'Activation service unavailable. Try again shortly.' });
+    if (error.code === '23505') return res.status(409).json({error:'This transaction or device already has an activation request.'});
+    if (error.code === '22023') return res.status(400).json({error:'This payment method is unavailable.'});
+    if (error.status && error.status < 500) return res.status(error.status).json({error:error.message});
+    console.error('Device activation request failed', error.code || error.status || error.upstreamStatus || 'unexpected');
+    return res.status(503).json({error:'Activation service unavailable. Try again shortly.'});
   }
 }

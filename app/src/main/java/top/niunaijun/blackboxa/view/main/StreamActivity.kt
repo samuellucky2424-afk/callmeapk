@@ -1,5 +1,6 @@
 package top.niunaijun.blackboxa.view.main
 
+import top.niunaijun.blackboxa.data.CallMeAccount
 import top.niunaijun.blackboxa.data.DeviceActivation
 import android.Manifest
 import android.content.Context
@@ -147,6 +148,17 @@ class StreamActivity : BaseActivity() {
     private var pkgVipId = "vip"
     private var selectedPackageId = "basic"
 
+    private var authInProgress = false
+    private val authLauncher = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        authInProgress = false
+        if (result.resultCode == RESULT_OK) {
+            showDashboardState()
+            DeviceActivation.checkOnOpen(this)
+        } else finish()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivityStreamBinding.inflate(layoutInflater)
@@ -158,13 +170,29 @@ class StreamActivity : BaseActivity() {
 
         setupListeners()
 
-        if (!handlePaymentReturn(intent)) {
+        authInProgress = savedInstanceState?.getBoolean("authInProgress") == true
+        if (CallMeAccount.userId(this) == null) {
+            showAccountLogin()
+        } else if (!handlePaymentReturn(intent)) {
             showDashboardState()
         }
     }
 
+    internal fun showAccountLogin() {
+        if (authInProgress) return
+        authInProgress = true
+        showSplashState()
+        authLauncher.launch(Intent(this, CallMeAuthActivity::class.java))
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBoolean("authInProgress", authInProgress)
+        super.onSaveInstanceState(outState)
+    }
+
     override fun onResume() {
         super.onResume()
+        DeviceActivation.checkOnOpen(this)
         (pendingCheckoutTxRef ?: getPrefs().getString("pending_tx_ref", null))?.let { ref ->
             if (checkoutDialog?.isShowing != true && StreamAuthManager.isLoggedIn(this)) {
                 pendingCheckoutTxRef = null
@@ -185,7 +213,7 @@ class StreamActivity : BaseActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        handlePaymentReturn(intent)
+        if (CallMeAccount.userId(this) == null) showAccountLogin() else handlePaymentReturn(intent)
     }
 
     override fun onStart() {
@@ -971,6 +999,7 @@ class StreamActivity : BaseActivity() {
             
             
             popup.menu.add("ACCOUNT")
+            popup.menu.add("Log out")
             popup.setOnMenuItemClickListener { menuItem ->
                 when (menuItem.title) {
                     "OBS" -> {
@@ -983,6 +1012,12 @@ class StreamActivity : BaseActivity() {
                     }
                     "SNAP" -> {
                         Toast.makeText(this, "Snapshot capture selected", Toast.LENGTH_SHORT).show()
+                        true
+                    }
+                    "Log out" -> {
+                        top.niunaijun.blackboxa.vcam.LocalVideoSource.stop()
+                        CallMeAccount.signOut(this)
+                        showAccountLogin()
                         true
                     }
                     "ACCOUNT" -> {

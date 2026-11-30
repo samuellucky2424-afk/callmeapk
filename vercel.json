@@ -2,6 +2,10 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "rewrites": [
     {
+      "source": "/api/device-account",
+      "destination": "/api/create-crypto-checkout.js?route=device-account"
+    },
+    {
       "source": "/api/device-activation",
       "destination": "/api/create-crypto-checkout.js?route=device-activation"
     },

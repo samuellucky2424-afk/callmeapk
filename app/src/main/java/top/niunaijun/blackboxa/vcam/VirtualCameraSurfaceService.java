@@ -63,6 +63,14 @@ public final class VirtualCameraSurfaceService extends Service {
     }
 
     public static void queueFrameProcessing(byte[] rawFrame, int width, int height) {
+        queueFrameProcessing(rawFrame, width, height, false);
+    }
+
+    public static void queueLocalFrame(byte[] rawFrame, int width, int height) {
+        queueFrameProcessing(rawFrame, width, height, true);
+    }
+
+    private static void queueFrameProcessing(byte[] rawFrame, int width, int height, boolean localVideo) {
         if (rawFrame == null || width <= 0 || height <= 0) {
             return;
         }
@@ -75,7 +83,7 @@ public final class VirtualCameraSurfaceService extends Service {
         }
         for (VirtualCameraSurfaceWorker worker : snapshot) {
             try {
-                worker.queueFrameProcessing(rawFrame, width, height);
+                worker.queueFrameProcessing(rawFrame, width, height, localVideo);
             } catch (Throwable ignored) {
             }
         }
@@ -113,7 +121,8 @@ public final class VirtualCameraSurfaceService extends Service {
                     Math.max(2, height)
             );
             if (latest != null && latest.nv21 != null) {
-                worker.queueFrameProcessing(latest.nv21, latest.width, latest.height);
+                worker.queueFrameProcessing(latest.nv21, latest.width, latest.height,
+                        VirtualCameraBridge.SOURCE_LOCAL_VIDEO.equals(VirtualCameraBridge.getActiveSource(VirtualCameraBridge.DEFAULT_SLOT)));
             }
         } catch (Throwable ignored) {
         }

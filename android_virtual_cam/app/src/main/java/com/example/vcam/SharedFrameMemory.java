@@ -41,6 +41,14 @@ public final class SharedFrameMemory {
         ensureMappedFile(context, slot, total);
     }
 
+    public static int frameBytesFor(int width, int height) {
+        long bytes = (long) width * height * 3 / 2;
+        if (width < 2 || height < 2 || bytes > MAX_FRAME_BYTES) {
+            throw new IllegalArgumentException("Video dimensions exceed the virtual camera frame capacity");
+        }
+        return (int) bytes;
+    }
+
     public static void publish(Context context, int slotId, byte[] nv21, int width, int height, long timestampNs) {
         if (nv21 == null || width <= 0 || height <= 0) {
             return;

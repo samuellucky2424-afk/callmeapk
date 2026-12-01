@@ -81,7 +81,8 @@ internal object DeviceActivation {
         }
         val density = activity.resources.displayMetrics.density
         val inset = (20 * density).toInt()
-        val qrSize = (224 * density).toInt()
+        val qrWidth = (224 * density).toInt()
+        val qrHeight = qrWidth * 1280 / 1037
         val content = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
@@ -94,12 +95,7 @@ internal object DeviceActivation {
                 setImageResource(R.drawable.callme_bitcoin_payment_qr)
                 contentDescription = "Bitcoin payment QR code"
                 scaleType = ImageView.ScaleType.FIT_CENTER
-            }, LinearLayout.LayoutParams(qrSize, qrSize))
-            addView(TextView(activity).apply {
-                text = address
-                gravity = Gravity.CENTER
-                setTextIsSelectable(true)
-            })
+            }, LinearLayout.LayoutParams(qrWidth, qrHeight))
         }
         val view = ScrollView(activity).apply { addView(content) }
         MaterialAlertDialogBuilder(activity)

@@ -29,7 +29,14 @@ public class ProxyActivityRecord {
         // unparcels intent extras with the boot class loader and drops the
         // launch when it cannot find them. A byte array stays opaque there.
         if (target != null) {
-            shadow.putExtra("_B_|_target_bytes_", marshall(target));
+            byte[] bytes = tryMarshall(target);
+            if (bytes != null) {
+                shadow.putExtra("_B_|_target_bytes_", bytes);
+            } else {
+                // Binder objects and file descriptors must travel through IPC as
+                // parcelables; Parcel.marshall cannot represent them as bytes.
+                shadow.putExtra("_B_|_target_", target);
+            }
         }
         BundleCompat.putBinder(shadow, "_B_|_activity_record_v_", activityRecord);
     }
@@ -46,11 +53,15 @@ public class ProxyActivityRecord {
         return new ProxyActivityRecord(userId, activityInfo, target, activityRecord);
     }
 
-    private static byte[] marshall(Intent intent) {
+    private static byte[] tryMarshall(Intent intent) {
         Parcel parcel = Parcel.obtain();
         try {
             intent.writeToParcel(parcel, 0);
-            return parcel.marshall();
+            try {
+                return parcel.marshall();
+            } catch (RuntimeException cannotFlatten) {
+                return null;
+            }
         } finally {
             parcel.recycle();
         }

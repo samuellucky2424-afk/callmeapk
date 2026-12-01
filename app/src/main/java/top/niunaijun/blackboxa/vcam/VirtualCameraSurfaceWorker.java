@@ -45,6 +45,7 @@ public final class VirtualCameraSurfaceWorker {
     private int pendingWidth;
     private int pendingHeight;
     private int pendingLength;
+    private boolean pendingLocalVideo;
     private ImageWriter imageWriter;
     private boolean imageWriterFailed;
     private int imageWriterFailedCount;
@@ -77,7 +78,7 @@ public final class VirtualCameraSurfaceWorker {
                 + " format=" + surfaceFormat);
     }
 
-    public void queueFrameProcessing(byte[] rawFrame, int width, int height) {
+    public void queueFrameProcessing(byte[] rawFrame, int width, int height, boolean localVideo) {
         if (released || rawFrame == null || width <= 0 || height <= 0) {
             return;
         }
@@ -101,6 +102,7 @@ public final class VirtualCameraSurfaceWorker {
             pendingWidth = width;
             pendingHeight = height;
             pendingLength = length;
+            pendingLocalVideo = localVideo;
             pendingFrameCounter++;
             hasPendingFrame = true;
         }
@@ -155,6 +157,7 @@ public final class VirtualCameraSurfaceWorker {
         int width;
         int height;
         int length;
+        boolean localVideo;
         long frameCounter;
         long droppedCounter;
         synchronized (frameLock) {
@@ -165,6 +168,7 @@ public final class VirtualCameraSurfaceWorker {
             width = pendingWidth;
             height = pendingHeight;
             length = pendingLength;
+            localVideo = pendingLocalVideo;
             frameCounter = pendingFrameCounter;
             droppedCounter = droppedFrameCounter;
             pendingFrameBuffer = activeFrameBuffer;
@@ -174,8 +178,18 @@ public final class VirtualCameraSurfaceWorker {
         if (source == null || width <= 0 || height <= 0) {
             return;
         }
-        PreparedFrame prepared = prepareFrameForTarget(source, length, width, height, targetWidth, targetHeight);
-        if ((isYuvSurface() || surfaceFormat == FORMAT_UNKNOWN) && writeImage(prepared.nv21, prepared.width, prepared.height)) {
+        // The YUV writer can convert local video straight to the receiving image
+        // dimensions. Avoid shrinking it first and upscaling it a second time.
+        if (localVideo && (isYuvSurface() || surfaceFormat == FORMAT_UNKNOWN)) {
+            if (writeImage(source, width, height)) {
+                logDroppedFrames(frameCounter, droppedCounter);
+                return;
+            }
+            if (isYuvSurface()) return;
+        }
+        PreparedFrame prepared = prepareFrameForTarget(source, length, width, height,
+                localVideo ? requestedWidth : targetWidth, localVideo ? requestedHeight : targetHeight);
+        if (!localVideo && (isYuvSurface() || surfaceFormat == FORMAT_UNKNOWN) && writeImage(prepared.nv21, prepared.width, prepared.height)) {
             logDroppedFrames(frameCounter, droppedCounter);
             return;
         }

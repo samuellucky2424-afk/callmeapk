@@ -24,6 +24,7 @@ test('a submitted transfer unlocks only after a Supabase administrator approves 
     }
   });
   let record;
+  let savePayment = true;
   let authorized = false;
   t.mock.method(globalThis, 'fetch', async (url, {method, headers, body}) => {
     const path = new URL(url);
@@ -42,7 +43,7 @@ test('a submitted transfer unlocks only after a Supabase administrator approves 
     else if (path.pathname === '/rest/v1/rpc/submit_callme_activation_payment') {
       const fields = JSON.parse(body);
       assert.equal(fields.p_user, user);
-      record = {id:payment, user_id:fields.p_user, status:'pending', activation_device:fields.p_device, activation_claim_hash:fields.p_claim_hash, activation_tx_hash:fields.p_tx_hash};
+      if (savePayment) record = {id:payment, user_id:fields.p_user, status:'pending', activation_device:fields.p_device, activation_claim_hash:fields.p_claim_hash, activation_tx_hash:fields.p_tx_hash};
       value = payment;
     } else if (path.pathname === '/auth/v1/user') {
       if (headers.Authorization === 'Bearer ' + token) {
@@ -77,7 +78,11 @@ test('a submitted transfer unlocks only after a Supabase administrator approves 
   assert.equal(checkout.amount,30);
   assert.equal((await activate('submit', {paymentMethod:admin,transactionHash:'c'.repeat(64)})).code,400);
   assert.equal((await activate('submit', {paymentMethod:method,transactionHash:'bad'})).code,400);
+  savePayment = false;
+  assert.equal((await activate('submit', {paymentMethod:method,transactionHash:'c'.repeat(64)})).code,503);
+  savePayment = true;
   assert.equal((await activate('submit', {paymentMethod:method,transactionHash:'c'.repeat(64)})).status,'submitted');
+  assert.match((await activate('submit', {paymentMethod:method,transactionHash:'c'.repeat(64)})).error,/already awaiting admin approval/i);
   assert.equal((await activate('status')).status,'pending');
   assert.equal((await activate('status', {claim:'1'.repeat(64)})).status,'pending');
   await assert.rejects(approve(), {status:403});
@@ -86,6 +91,7 @@ test('a submitted transfer unlocks only after a Supabase administrator approves 
   assert.equal((await activate('status')).key,undefined);
   authorized = true;
   assert.deepEqual(await approve(), {ok:true});
+  assert.match((await activate('submit', {paymentMethod:method,transactionHash:'c'.repeat(64)})).error,/payment is approved/i);
   const missingClaim = await activate('status', {claim:'1'.repeat(64)});
   assert.equal(missingClaim.code,409);
   assert.match(missingClaim.error,/payment is approved/i);

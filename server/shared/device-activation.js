@@ -81,13 +81,25 @@ export async function handleDeviceActivation(req, res) {
     const txHash = normalizedHash(transactionHash);
     if (paymentMethod !== BITCOIN_METHOD_ID || !txHash) return res.status(400).json({error:'Enter a valid Bitcoin transaction ID.'});
     if (payment) {
-      if (payment.user_id === user.id && equal(payment.activation_claim_hash, claimHash) && payment.activation_tx_hash === txHash) return res.json({ status: 'submitted' });
+      if (payment.user_id === user.id && payment.activation_tx_hash === txHash) {
+        if (isApproved(payment)) return res.status(409).json({error:approvedPaymentHelp});
+        if (payment.status === 'pending') return res.status(409).json({error:'This payment is already awaiting admin approval.'});
+        return res.status(409).json({error:'This payment was already reviewed. Contact CALL ME support.'});
+      }
       return res.status(409).json({error:'An activation request already exists for this device.'});
     }
     await bitcoinMethod();
-    await supabase('/rest/v1/rpc/submit_callme_activation_payment', {
+    const id = await supabase('/rest/v1/rpc/submit_callme_activation_payment', {
       method:'POST', body: {p_user:user.id, p_email:user.email, p_device:device, p_claim_hash:claimHash, p_tx_hash:txHash, p_method:paymentMethod},
     });
+    const saved = await findPayment(device);
+    if (!saved || saved.id !== id || saved.user_id !== user.id || saved.activation_tx_hash !== txHash ||
+        !equal(saved.activation_claim_hash, claimHash)) {
+      console.error('Activation submission did not match a saved payment');
+      return res.status(503).json({error:'Could not confirm the submission. Use Check payment before trying again.'});
+    }
+    if (isApproved(saved)) return res.status(409).json({error:approvedPaymentHelp});
+    if (saved.status !== 'pending') return res.status(409).json({error:'This payment was already reviewed. Contact CALL ME support.'});
     return res.json({ status: 'submitted' });
   } catch (error) {
     if (error.code === '23505') return res.status(409).json({error:'This transaction or device already has an activation request.'});

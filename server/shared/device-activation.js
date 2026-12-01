@@ -33,9 +33,25 @@ export function activationKey(payment) {
   return crypto.createHmac('sha256', keySecret()).update(`${payment.id}:${payment.activation_device}`).digest('hex');
 }
 
-async function findPayment(device) {
-  const rows = await supabase('/rest/v1/crypto_payments?select=id,user_id,activation_device,activation_claim_hash,activation_tx_hash,activation_approved_at,activation_revoked_at,status&activation_device=eq.' + device + '&limit=1');
+async function findPayment(value, field = 'activation_device') {
+  const select = 'id,user_id,activation_device,activation_claim_hash,activation_tx_hash,activation_approved_at,activation_revoked_at,status';
+  const rows = await supabase(`/rest/v1/crypto_payments?select=${select}&${field}=eq.${value}&limit=1`);
   return rows[0];
+}
+
+function existingSubmission(res, payment, { userId, device, txHash }) {
+  if (payment.activation_device !== device) {
+    if (payment.user_id === userId) {
+      return res.status(409).json({error:'This Bitcoin payment is linked to another CALL ME installation. Ask the admin to review the existing payment.'});
+    }
+    return res.status(409).json({error:'This Bitcoin transaction ID was already submitted. Ask the admin to review the existing payment.'});
+  }
+  if (payment.user_id === userId && payment.activation_tx_hash === txHash) {
+    if (isApproved(payment)) return res.status(409).json({error:approvedPaymentHelp});
+    if (payment.status === 'pending') return res.status(409).json({error:'This payment is already awaiting admin approval.'});
+    return res.status(409).json({error:'This payment was already reviewed. Contact CALL ME support.'});
+  }
+  return res.status(409).json({error:'An activation request already exists for this device.'});
 }
 
 function normalizedHash(value) {
@@ -80,18 +96,23 @@ export async function handleDeviceActivation(req, res) {
     keySecret();
     const txHash = normalizedHash(transactionHash);
     if (paymentMethod !== BITCOIN_METHOD_ID || !txHash) return res.status(400).json({error:'Enter a valid Bitcoin transaction ID.'});
-    if (payment) {
-      if (payment.user_id === user.id && payment.activation_tx_hash === txHash) {
-        if (isApproved(payment)) return res.status(409).json({error:approvedPaymentHelp});
-        if (payment.status === 'pending') return res.status(409).json({error:'This payment is already awaiting admin approval.'});
-        return res.status(409).json({error:'This payment was already reviewed. Contact CALL ME support.'});
-      }
-      return res.status(409).json({error:'An activation request already exists for this device.'});
-    }
+    const submission = {userId:user.id, device, txHash};
+    if (payment) return existingSubmission(res, payment, submission);
     await bitcoinMethod();
-    const id = await supabase('/rest/v1/rpc/submit_callme_activation_payment', {
-      method:'POST', body: {p_user:user.id, p_email:user.email, p_device:device, p_claim_hash:claimHash, p_tx_hash:txHash, p_method:paymentMethod},
-    });
+    let id;
+    try {
+      id = await supabase('/rest/v1/rpc/submit_callme_activation_payment', {
+        method:'POST', body:{p_user:user.id,p_email:user.email,p_device:device,p_claim_hash:claimHash,p_tx_hash:txHash,p_method:paymentMethod},
+      });
+    } catch (error) {
+      if (error.code !== '23505') throw error;
+      const [devicePayment, transactionPayment] = await Promise.all([
+        findPayment(device), findPayment(txHash, 'activation_tx_hash'),
+      ]);
+      const existing = devicePayment || transactionPayment;
+      if (!existing) throw error;
+      return existingSubmission(res, existing, submission);
+    }
     const saved = await findPayment(device);
     if (!saved || saved.id !== id || saved.user_id !== user.id || saved.activation_tx_hash !== txHash ||
         !equal(saved.activation_claim_hash, claimHash)) {
@@ -102,7 +123,6 @@ export async function handleDeviceActivation(req, res) {
     if (saved.status !== 'pending') return res.status(409).json({error:'This payment was already reviewed. Contact CALL ME support.'});
     return res.json({ status: 'submitted' });
   } catch (error) {
-    if (error.code === '23505') return res.status(409).json({error:'This transaction or device already has an activation request.'});
     if (error.code === '22023') return res.status(400).json({error:'This payment method is unavailable.'});
     if (error.status && error.status < 500) return res.status(error.status).json({error:error.message});
     console.error('Device activation request failed', error.code || error.status || error.upstreamStatus || 'unexpected');

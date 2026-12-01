@@ -12,6 +12,7 @@ const admin = '40000000-0000-4000-8000-000000000003';
 const payment = '40000000-0000-4000-8000-000000000004';
 const token = 'mock-admin-token.with-three-parts.signature';
 const buyerToken = 'mock-buyer-token.with-three-parts.signature';
+const otherBuyerToken = 'mock-other-buyer-token.with-three-parts.signature';
 const response = () => ({ code:200, status(code) { this.code = code; return this; }, json(body) { return body; } });
 
 test('a submitted transfer unlocks only after a Supabase administrator approves it', async t => {
@@ -37,17 +38,21 @@ test('a submitted transfer unlocks only after a Supabase administrator approves 
         record = {...record,...JSON.parse(body)};
         return new Response(null,{status:204});
       }
-      const matches = path.searchParams.get('activation_device') === 'eq.' + device || path.searchParams.get('id') === 'eq.' + payment;
+      const matches = path.searchParams.get('activation_device') === 'eq.' + record?.activation_device ||
+        path.searchParams.get('activation_tx_hash') === 'eq.' + record?.activation_tx_hash || path.searchParams.get('id') === 'eq.' + payment;
       value = record && matches ? [record] : [];
     }
     else if (path.pathname === '/rest/v1/rpc/submit_callme_activation_payment') {
       const fields = JSON.parse(body);
+      if (record?.activation_tx_hash === fields.p_tx_hash) return Response.json({code:'23505'}, {status:409});
       assert.equal(fields.p_user, user);
       if (savePayment) record = {id:payment, user_id:fields.p_user, status:'pending', activation_device:fields.p_device, activation_claim_hash:fields.p_claim_hash, activation_tx_hash:fields.p_tx_hash};
       value = payment;
     } else if (path.pathname === '/auth/v1/user') {
       if (headers.Authorization === 'Bearer ' + token) {
         value = {id:admin, email:'admin@example.test', email_confirmed_at:'2026-11-30'};
+      } else if (headers.Authorization === 'Bearer ' + otherBuyerToken) {
+        value = {id:'40000000-0000-4000-8000-000000000005',email:'other-buyer@example.test',email_confirmed_at:'2026-11-30'};
       } else {
         assert.equal(headers.Authorization, 'Bearer ' + buyerToken);
         value = {id:user,email:'buyer@example.test',email_confirmed_at:'2026-11-30'};
@@ -60,9 +65,9 @@ test('a submitted transfer unlocks only after a Supabase administrator approves 
     } else assert.fail('Unexpected Supabase request: ' + path.pathname);
     return Response.json(value);
   });
-  const activate = async (action, fields = {}) => {
+  const activate = async (action, fields = {}, authToken = buyerToken) => {
     const res = response();
-    const body = await handleDeviceActivation({headers:{authorization:'Bearer ' + buyerToken},body:{action,device,claim,...fields}},res);
+    const body = await handleDeviceActivation({headers:{authorization:'Bearer ' + authToken},body:{action,device,claim,...fields}},res);
     return {code:res.code,...body};
   };
   const adminAction = path => handleActivationAdmin({
@@ -83,6 +88,13 @@ test('a submitted transfer unlocks only after a Supabase administrator approves 
   savePayment = true;
   assert.equal((await activate('submit', {paymentMethod:method,transactionHash:'c'.repeat(64)})).status,'submitted');
   assert.match((await activate('submit', {paymentMethod:method,transactionHash:'c'.repeat(64)})).error,/already awaiting admin approval/i);
+  const retryFromDifferentBuild = {device:'d'.repeat(64),paymentMethod:method,transactionHash:'c'.repeat(64)};
+  assert.deepEqual(await activate('submit', retryFromDifferentBuild), {
+    code:409,error:'This Bitcoin payment is linked to another CALL ME installation. Ask the admin to review the existing payment.',
+  });
+  assert.deepEqual(await activate('submit', retryFromDifferentBuild, otherBuyerToken), {
+    code:409,error:'This Bitcoin transaction ID was already submitted. Ask the admin to review the existing payment.',
+  });
   assert.equal((await activate('status')).status,'pending');
   assert.equal((await activate('status', {claim:'1'.repeat(64)})).status,'pending');
   await assert.rejects(approve(), {status:403});

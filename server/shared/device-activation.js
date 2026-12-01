@@ -14,6 +14,7 @@ async function bitcoinMethod() {
   return method;
 }
 const credential = /^[a-f0-9]{64}$/;
+const approvedPaymentHelp = 'Your payment is approved. Ask the admin for the current activation key and enter it on this device.';
 const sha256 = value => crypto.createHash('sha256').update(value).digest('hex');
 const equal = (left, right) => typeof left === 'string' && typeof right === 'string' &&
   left.length === right.length && crypto.timingSafeEqual(Buffer.from(left), Buffer.from(right));
@@ -51,13 +52,15 @@ export async function handleDeviceActivation(req, res) {
     if (action === 'methods') {
       keySecret();
       const current = await findPayment(device);
+      if (current?.user_id === user.id && isApproved(current)) return res.status(409).json({error:approvedPaymentHelp});
       if (current) return res.status(409).json({error:'An activation request already exists. Check its status before sending another payment.'});
       return res.json({ method: await bitcoinMethod(), amount: 30 });
     }
     if (action === 'verify') {
       const payment = await findPayment(device);
+      const submittedKey = normalizedHash(key);
       const active = Boolean(payment?.user_id === user.id && isApproved(payment) &&
-        typeof key === 'string' && credential.test(key) && equal(key, activationKey(payment)));
+        submittedKey && equal(submittedKey, activationKey(payment)));
       return res.json({active, revoked:Boolean(payment?.user_id === user.id && payment.activation_revoked_at)});
     }
     if (!['status', 'submit'].includes(action)) return res.status(400).json({error:'Invalid activation action.'});
@@ -66,8 +69,9 @@ export async function handleDeviceActivation(req, res) {
     const payment = await findPayment(device);
     const claimHash = sha256(claim);
     if (action === 'status') {
-      if (!payment || payment.user_id !== user.id || !equal(payment.activation_claim_hash, claimHash)) return res.json({ status: 'none' });
+      if (!payment || payment.user_id !== user.id) return res.json({ status: 'none' });
       if (isApproved(payment)) {
+        if (!equal(payment.activation_claim_hash, claimHash)) return res.status(409).json({error:approvedPaymentHelp});
         return res.json({ status: 'finished', key: activationKey(payment) });
       }
       if (payment.activation_revoked_at) return res.json({status:'revoked'});

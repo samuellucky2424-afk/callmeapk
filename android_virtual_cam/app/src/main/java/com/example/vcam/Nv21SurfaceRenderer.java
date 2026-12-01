@@ -162,6 +162,9 @@ public final class Nv21SurfaceRenderer {
                 targetWidth,
                 targetHeight
         );
+        boolean localVideo = VirtualCameraBridge.SOURCE_LOCAL_VIDEO.equals(
+                VirtualCameraBridge.getActiveSource(VirtualCameraBridge.DEFAULT_SLOT));
+        boolean mustUseImageWriter = isYuvSurface();
         long nowMs = System.currentTimeMillis();
         boolean fresh = frame.counter != lastRenderedCounter || frame.nv21 != lastSourceArray;
         // Unchanged frame: only re-post occasionally (keeps the consumer alive) instead of re-converting 30x/s.
@@ -174,7 +177,9 @@ public final class Nv21SurfaceRenderer {
             prepared = cachedPrepared;
         } else {
             long t0 = System.nanoTime();
-            prepared = prepareFrameForTarget(frame.nv21, frame.width, frame.height, targetWidth, targetHeight);
+            prepared = localVideo && mustUseImageWriter
+                    ? new PreparedFrame(frame.nv21, frame.width, frame.height, 0)
+                    : prepareFrameForTarget(frame.nv21, frame.width, frame.height, targetWidth, targetHeight, localVideo);
             cachedPrepared = prepared;
             lastSourceArray = frame.nv21;
             prepareNsTotal += System.nanoTime() - t0;
@@ -208,8 +213,7 @@ public final class Nv21SurfaceRenderer {
         }
 
         lastRenderedCounter = frame.counter;
-        boolean mustUseImageWriter = isYuvSurface();
-        if (mustUseImageWriter && writeLatestImage(nv21, width, height)) {
+        if (mustUseImageWriter && writeLatestImage(nv21, width, height, localVideo)) {
             return;
         }
         if (mustUseImageWriter) {
@@ -255,7 +259,8 @@ public final class Nv21SurfaceRenderer {
         }
     }
 
-    private PreparedFrame prepareFrameForTarget(byte[] nv21, int width, int height, int outputWidth, int outputHeight) {
+    private PreparedFrame prepareFrameForTarget(byte[] nv21, int width, int height, int outputWidth, int outputHeight,
+                                                boolean localVideo) {
         int safeOutputWidth = Math.max(2, outputWidth & ~1);
         int safeOutputHeight = Math.max(2, outputHeight & ~1);
         int safeWidth = Math.max(2, width & ~1);
@@ -269,7 +274,9 @@ public final class Nv21SurfaceRenderer {
             safeWidth = rotatedWidth;
         }
         if (safeWidth != safeOutputWidth || safeHeight != safeOutputHeight) {
-            source = Nv21Converter.resizeNv21(source, safeWidth, safeHeight, safeOutputWidth, safeOutputHeight);
+            source = localVideo
+                    ? Nv21Converter.fitNv21(source, safeWidth, safeHeight, safeOutputWidth, safeOutputHeight)
+                    : Nv21Converter.resizeNv21(source, safeWidth, safeHeight, safeOutputWidth, safeOutputHeight);
             safeWidth = safeOutputWidth;
             safeHeight = safeOutputHeight;
         }
@@ -306,7 +313,7 @@ public final class Nv21SurfaceRenderer {
                 || surfaceFormat == ImageFormat.YV12;
     }
 
-    private boolean writeLatestImage(byte[] nv21, int width, int height) {
+    private boolean writeLatestImage(byte[] nv21, int width, int height, boolean localVideo) {
         if (imageWriterFailed) {
             // Periodically retry ImageWriter in case Surface was reconfigured
             imageWriterFailedCount++;
@@ -330,7 +337,7 @@ public final class Nv21SurfaceRenderer {
             image = writer.dequeueInputImage();
             int imageWidth = Math.max(2, image.getWidth() & ~1);
             int imageHeight = Math.max(2, image.getHeight() & ~1);
-            PreparedFrame imageFrame = prepareFrameForTarget(nv21, width, height, imageWidth, imageHeight);
+            PreparedFrame imageFrame = prepareFrameForTarget(nv21, width, height, imageWidth, imageHeight, localVideo);
             if (imageWriterFrameCount < 5 || imageWriterFrameCount % 30 == 0 || imageFrame.rotationDegrees != 0) {
                 Log.d(TAG, "image_writer_mapping label=" + label
                         + " input=" + width + "x" + height

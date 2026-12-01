@@ -3,6 +3,8 @@ package com.example.vcam;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 
+import java.util.Arrays;
+
 public final class Nv21Converter {
     private Nv21Converter() {
     }
@@ -133,26 +135,49 @@ public final class Nv21Converter {
             return copy;
         }
         byte[] output = new byte[outputWidth * outputHeight * 3 / 2];
+        resizeInto(input, inputWidth, inputHeight, output, outputWidth, outputHeight, 0, 0, outputWidth, outputHeight);
+        return output;
+    }
+
+    public static byte[] fitNv21(byte[] input, int inputWidth, int inputHeight, int outputWidth, int outputHeight) {
+        if (outputWidth < 2 || outputHeight < 2 ||
+                (long) inputWidth * outputHeight == (long) inputHeight * outputWidth) {
+            return resizeNv21(input, inputWidth, inputHeight, outputWidth, outputHeight);
+        }
+        // NV21 needs even dimensions and offsets so padding never splits a chroma pair.
+        int width = Math.max(2, (int) Math.min(outputWidth, (long) inputWidth * outputHeight / inputHeight) & ~1);
+        int height = Math.max(2, (int) Math.min(outputHeight, (long) inputHeight * outputWidth / inputWidth) & ~1);
+        int left = ((outputWidth - width) / 2) & ~1;
+        int top = ((outputHeight - height) / 2) & ~1;
+        int lumaSize = outputWidth * outputHeight;
+        byte[] output = new byte[lumaSize * 3 / 2];
+        Arrays.fill(output, 0, lumaSize, (byte) 16);
+        Arrays.fill(output, lumaSize, output.length, (byte) 128);
+        resizeInto(input, inputWidth, inputHeight, output, outputWidth, outputHeight, left, top, width, height);
+        return output;
+    }
+
+    private static void resizeInto(byte[] input, int inputWidth, int inputHeight, byte[] output,
+                                   int outputWidth, int outputHeight, int left, int top, int width, int height) {
         int outputFrameSize = outputWidth * outputHeight;
         int inputFrameSize = inputWidth * inputHeight;
-        for (int y = 0; y < outputHeight; y++) {
-            int srcY = y * inputHeight / outputHeight;
-            for (int x = 0; x < outputWidth; x++) {
-                int srcX = x * inputWidth / outputWidth;
-                output[y * outputWidth + x] = safeRead(input, srcY * inputWidth + srcX);
+        for (int y = 0; y < height; y++) {
+            int srcRow = (y * inputHeight / height) * inputWidth;
+            int dstRow = (top + y) * outputWidth + left;
+            for (int x = 0; x < width; x++) {
+                output[dstRow + x] = safeRead(input, srcRow + x * inputWidth / width);
             }
         }
-        for (int y = 0; y < outputHeight / 2; y++) {
-            int srcY = y * inputHeight / outputHeight;
-            for (int x = 0; x < outputWidth / 2; x++) {
-                int srcX = x * inputWidth / outputWidth;
-                int src = inputFrameSize + (srcY * inputWidth) + (srcX * 2);
-                int dst = outputFrameSize + (y * outputWidth) + (x * 2);
+        for (int y = 0; y < height / 2; y++) {
+            int srcRow = inputFrameSize + (y * inputHeight / height) * inputWidth;
+            int dstRow = outputFrameSize + (top / 2 + y) * outputWidth + left;
+            for (int x = 0; x < width / 2; x++) {
+                int src = srcRow + (x * inputWidth / width) * 2;
+                int dst = dstRow + x * 2;
                 output[dst] = safeRead(input, src);
                 output[dst + 1] = safeRead(input, src + 1);
             }
         }
-        return output;
     }
 
     public static byte[] rotateNv21(byte[] input, int width, int height, int degrees) {

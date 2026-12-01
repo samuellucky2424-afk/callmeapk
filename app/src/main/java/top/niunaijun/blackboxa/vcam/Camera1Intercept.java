@@ -359,6 +359,10 @@ public final class Camera1Intercept {
             sourceWidth = sourceHeight;
             sourceHeight = swapped;
         }
+        if (VirtualCameraBridge.SOURCE_LOCAL_VIDEO.equals(VirtualCameraBridge.getActiveSource(VirtualCameraBridge.DEFAULT_SLOT))) {
+            return sourceWidth == width && sourceHeight == height ? nv21
+                    : Nv21Converter.fitNv21(nv21, sourceWidth, sourceHeight, width, height);
+        }
         return coverNv21(nv21, sourceWidth, sourceHeight, width, height);
     }
 

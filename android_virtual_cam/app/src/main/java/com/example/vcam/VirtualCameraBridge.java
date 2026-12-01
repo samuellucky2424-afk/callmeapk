@@ -163,7 +163,9 @@ public final class VirtualCameraBridge {
         VirtualFrame frame = latestOrPlaceholder(slotId, width, height);
         byte[] source = frame.nv21;
         if (frame.width != width || frame.height != height) {
-            source = Nv21Converter.resizeNv21(source, frame.width, frame.height, width, height);
+            source = SOURCE_LOCAL_VIDEO.equals(activeSource(slotId))
+                    ? Nv21Converter.fitNv21(source, frame.width, frame.height, width, height)
+                    : Nv21Converter.resizeNv21(source, frame.width, frame.height, width, height);
         }
         System.arraycopy(source, 0, output, 0, Math.min(source.length, output.length));
         return true;

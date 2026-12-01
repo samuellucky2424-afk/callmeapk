@@ -181,15 +181,15 @@ public final class VirtualCameraSurfaceWorker {
         // The YUV writer can convert local video straight to the receiving image
         // dimensions. Avoid shrinking it first and upscaling it a second time.
         if (localVideo && (isYuvSurface() || surfaceFormat == FORMAT_UNKNOWN)) {
-            if (writeImage(source, width, height)) {
+            if (writeImage(source, width, height, true)) {
                 logDroppedFrames(frameCounter, droppedCounter);
                 return;
             }
             if (isYuvSurface()) return;
         }
         PreparedFrame prepared = prepareFrameForTarget(source, length, width, height,
-                localVideo ? requestedWidth : targetWidth, localVideo ? requestedHeight : targetHeight);
-        if (!localVideo && (isYuvSurface() || surfaceFormat == FORMAT_UNKNOWN) && writeImage(prepared.nv21, prepared.width, prepared.height)) {
+                localVideo ? requestedWidth : targetWidth, localVideo ? requestedHeight : targetHeight, localVideo);
+        if (!localVideo && (isYuvSurface() || surfaceFormat == FORMAT_UNKNOWN) && writeImage(prepared.nv21, prepared.width, prepared.height, false)) {
             logDroppedFrames(frameCounter, droppedCounter);
             return;
         }
@@ -232,7 +232,7 @@ public final class VirtualCameraSurfaceWorker {
         }
     }
 
-    private boolean writeImage(byte[] nv21, int width, int height) {
+    private boolean writeImage(byte[] nv21, int width, int height, boolean localVideo) {
         if (imageWriterFailed) {
             imageWriterFailedCount++;
             if (imageWriterFailedCount < 60) {
@@ -252,7 +252,7 @@ public final class VirtualCameraSurfaceWorker {
             image = writer.dequeueInputImage();
             int imageWidth = Math.max(2, image.getWidth() & ~1);
             int imageHeight = Math.max(2, image.getHeight() & ~1);
-            PreparedFrame prepared = prepareFrameForTarget(nv21, width, height, imageWidth, imageHeight);
+            PreparedFrame prepared = prepareFrameForTarget(nv21, nv21.length, width, height, imageWidth, imageHeight, localVideo);
             writeNv21ToImage(prepared.nv21, prepared.width, prepared.height, image);
             image.setTimestamp(System.nanoTime());
             writer.queueInputImage(image);
@@ -279,7 +279,8 @@ public final class VirtualCameraSurfaceWorker {
         }
     }
 
-    private PreparedFrame prepareFrameForTarget(byte[] nv21, int inputLength, int width, int height, int outputWidth, int outputHeight) {
+    private PreparedFrame prepareFrameForTarget(byte[] nv21, int inputLength, int width, int height,
+                                                int outputWidth, int outputHeight, boolean localVideo) {
         int safeOutputWidth = Math.max(2, outputWidth & ~1);
         int safeOutputHeight = Math.max(2, outputHeight & ~1);
         int safeWidth = Math.max(2, width & ~1);
@@ -298,15 +299,13 @@ public final class VirtualCameraSurfaceWorker {
             safeWidth = rotatedWidth;
         }
         if (safeWidth != safeOutputWidth || safeHeight != safeOutputHeight) {
-            source = Nv21Converter.resizeNv21(source, safeWidth, safeHeight, safeOutputWidth, safeOutputHeight);
+            source = localVideo
+                    ? Nv21Converter.fitNv21(source, safeWidth, safeHeight, safeOutputWidth, safeOutputHeight)
+                    : Nv21Converter.resizeNv21(source, safeWidth, safeHeight, safeOutputWidth, safeOutputHeight);
             safeWidth = safeOutputWidth;
             safeHeight = safeOutputHeight;
         }
         return new PreparedFrame(source, safeWidth, safeHeight);
-    }
-
-    private PreparedFrame prepareFrameForTarget(byte[] nv21, int width, int height, int outputWidth, int outputHeight) {
-        return prepareFrameForTarget(nv21, nv21 == null ? 0 : nv21.length, width, height, outputWidth, outputHeight);
     }
 
     private void logDroppedFrames(long frameCounter, long droppedCounter) {

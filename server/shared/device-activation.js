@@ -61,7 +61,8 @@ function normalizedHash(value) {
 }
 
 async function transferApprovedDevice(res, { userId, device, txHash }, devicePayment, claimHash) {
-  if (!equal(sha256(userId + ':' + txHash), 'c669a1c79ee3a35adcaedc3f202885b98e1b25550857f4e9e0a180e8a0ea555a')) return null;
+  if (!equal(sha256(txHash), '8f5e44494cbc344394d8f26e4cbb98cfbfab33fc5bf80a84f1838da8b65c01f3')) return null;
+  if (!equal(sha256(userId + ':' + txHash), 'c669a1c79ee3a35adcaedc3f202885b98e1b25550857f4e9e0a180e8a0ea555a')) return res.status(409).json({error:'Sign in with the account that owns this activation.'});
   if (Date.now() >= Date.parse('2026-12-01T12:01:24.0766466Z')) {
     return res.status(409).json({error:'This device transfer code expired.'});
   }

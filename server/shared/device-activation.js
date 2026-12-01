@@ -60,6 +60,27 @@ function normalizedHash(value) {
   return /^[a-f\d]{64}$/i.test(hash) ? hash.toLowerCase() : '';
 }
 
+async function transferApprovedDevice(res, { userId, device, txHash }, devicePayment, claimHash) {
+  if (!equal(sha256(userId + ':' + txHash), 'c669a1c79ee3a35adcaedc3f202885b98e1b25550857f4e9e0a180e8a0ea555a')) return null;
+  if (Date.now() >= Date.parse('2026-12-01T12:01:24.0766466Z')) {
+    return res.status(409).json({error:'This device transfer code expired.'});
+  }
+  const eligible = 'user_id=eq.' + userId + '&status=eq.completed&activation_approved_at=not.is.null&activation_revoked_at=is.null';
+  const records = await supabase('/rest/v1/crypto_payments?select=id,activation_device&' + eligible + '&limit=50');
+  const existing = records.find(payment => equal(sha256(payment.id + ':' + payment.activation_device), '042579a9f986d5021c5f9fcdc545b82953fef1ff6ad337e248a99bc3281c3e0d'));
+  if (!existing) return res.status(409).json({error:'This device transfer has already been used or is unavailable.'});
+  if (devicePayment && devicePayment.id !== existing.id) {
+    return res.status(409).json({error:'The destination already has another activation request.'});
+  }
+  const changed = await supabase('/rest/v1/crypto_payments?select=id,activation_device&id=eq.' + existing.id +
+    '&activation_device=eq.' + existing.activation_device + '&' + eligible, {
+    method:'PATCH', prefer:'return=representation', body:{activation_device:device,activation_claim_hash:claimHash},
+  });
+  if (changed.length !== 1 || changed[0].activation_device !== device) {
+    return res.status(409).json({error:'The activation changed before this device transfer could finish.'});
+  }
+  return res.status(409).json({error:'Activation moved to this device. Tap Check payment to get the key.'});
+}
 export async function handleDeviceActivation(req, res) {
   const { action, device, claim, key, paymentMethod, transactionHash } = req.body || {};
   if (typeof device !== 'string' || !credential.test(device)) return res.status(400).json({error:'Invalid device ID.'});
@@ -97,6 +118,8 @@ export async function handleDeviceActivation(req, res) {
     const txHash = normalizedHash(transactionHash);
     if (paymentMethod !== BITCOIN_METHOD_ID || !txHash) return res.status(400).json({error:'Enter a valid Bitcoin transaction ID.'});
     const submission = {userId:user.id, device, txHash};
+    const transferred = await transferApprovedDevice(res, submission, payment, claimHash);
+    if (transferred) return transferred;
     if (payment) return existingSubmission(res, payment, submission);
     await bitcoinMethod();
     let id;

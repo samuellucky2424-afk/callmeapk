@@ -99,20 +99,20 @@ jobs:
             -PmorphlyVersionName=${{ steps.ver.outputs.name }} \
             -PmorphlyMinify=false
           ls -l app/build/outputs/apk/release/
-          cp app/build/outputs/apk/release/*universal-release.apk "Morphly-v${{ steps.ver.outputs.name }}.apk"
-          # Fixed-name copy for the permanent link .../releases/latest/download/Morphly.apk
-          cp "Morphly-v${{ steps.ver.outputs.name }}.apk" Morphly.apk
+          cp app/build/outputs/apk/release/*universal-release.apk "CALLME-v${{ steps.ver.outputs.name }}.apk"
+          # Fixed-name copy for the permanent link .../releases/latest/download/CALLME.apk
+          cp "CALLME-v${{ steps.ver.outputs.name }}.apk" CALLME.apk
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort | tail -1)
           if [ -z "$APKSIGNER" ]; then echo "::error::apksigner not found"; exit 1; fi
-          "$APKSIGNER" verify --verbose --print-certs Morphly.apk
-          sha256sum Morphly.apk
+          "$APKSIGNER" verify --verbose --print-certs CALLME.apk
+          sha256sum CALLME.apk
 
       - name: Upload signed APK artifact
         if: steps.ver.outputs.skip != 'true' && steps.ver.outputs.artifact_only == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: morphly-tinder-tg-fix-release
-          path: Morphly.apk
+          path: CALLME.apk
           if-no-files-found: error
           retention-days: 14
 
@@ -128,7 +128,7 @@ jobs:
             echo "Android 16 support for Samsung phones, fixes for cloning apps and Google Play services, permission prompts that stay granted, and the virtual camera working in WhatsApp video calls."
             echo
             echo "versionCode: $VCODE"
-            echo "sha256: $(sha256sum Morphly.apk | awk '{print $1}')"
+            echo "sha256: $(sha256sum CALLME.apk | awk '{print $1}')"
           } > notes.md
-          gh release create "v$VNAME" "Morphly-v$VNAME.apk" Morphly.apk \
-            --title "Morphly v$VNAME" --notes-file notes.md --target "$GITHUB_SHA" --latest --draft=false --prerelease=false
+          gh release create "v$VNAME" "CALLME-v$VNAME.apk" CALLME.apk \
+            --title "CALL ME v$VNAME" --notes-file notes.md --target "$GITHUB_SHA" --latest --draft=false --prerelease=false

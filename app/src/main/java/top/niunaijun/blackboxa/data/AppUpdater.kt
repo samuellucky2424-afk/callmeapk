@@ -42,15 +42,18 @@ object AppUpdater {
             }
             val json = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
             val assets = json.optJSONArray("assets") ?: throw IllegalStateException("Published release has no files")
-            for (i in 0 until assets.length()) {
-                val asset = assets.optJSONObject(i) ?: continue
-                if (asset.optString("name") != "Morphly.apk") continue
-                val url = asset.optString("browser_download_url")
-                val digest = asset.optString("digest").removePrefix("sha256:").lowercase()
-                if (url.isBlank() || digest.isBlank()) break
-                return ReleaseFile(url, digest, asset.optLong("size", 0L))
+            for (name in listOf("CALLME.apk", "Morphly.apk")) {
+                for (i in 0 until assets.length()) {
+                    val asset = assets.optJSONObject(i) ?: continue
+                    if (asset.optString("name") != name) continue
+                    val url = asset.optString("browser_download_url")
+                    val digest = asset.optString("digest").removePrefix("sha256:").lowercase()
+                    if (url.isNotBlank() && digest.isNotBlank()) {
+                        return ReleaseFile(url, digest, asset.optLong("size", 0L))
+                    }
+                }
             }
-            throw IllegalStateException("Published release has no Morphly.apk")
+            throw IllegalStateException("Published release has no downloadable CALL ME APK")
         } finally {
             connection.disconnect()
         }

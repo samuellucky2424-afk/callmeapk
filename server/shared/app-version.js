@@ -9,7 +9,8 @@ let cache = {at: 0, value: null};
 
 function releaseAsset(rel) {
   const assets = Array.isArray(rel.assets) ? rel.assets : [];
-  return assets.find(asset => asset && asset.name === 'Morphly.apk')
+  return assets.find(asset => asset && asset.name === 'CALLME.apk')
+    || assets.find(asset => asset && asset.name === 'Morphly.apk')
     || assets.find(asset => asset && String(asset.name || '').endsWith('.apk'))
     || null;
 }

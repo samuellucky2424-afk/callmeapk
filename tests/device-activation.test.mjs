@@ -30,7 +30,15 @@ test('a submitted transfer unlocks only after a Supabase administrator approves 
     let value;
     if (path.pathname === '/rest/v1/payment_methods') value = [{id:method,crypto_currency:'BTC',network:'BTC',wallet_address:'bc1q6qrjcyhghpfl8uajdydy2885gcg5x0lf033sn3'}];
     else if (path.pathname === '/rest/v1/users' && method === 'GET') value = [{id:user}];
-    else if (path.pathname === '/rest/v1/crypto_payments') value = record && path.searchParams.get('activation_device') === 'eq.' + device ? [record] : [];
+    else if (path.pathname === '/rest/v1/crypto_payments') {
+      if (method === 'PATCH') {
+        assert.equal(path.searchParams.get('activation_revoked_at'),'is.null');
+        record = {...record,...JSON.parse(body)};
+        return new Response(null,{status:204});
+      }
+      const matches = path.searchParams.get('activation_device') === 'eq.' + device || path.searchParams.get('id') === 'eq.' + payment;
+      value = record && matches ? [record] : [];
+    }
     else if (path.pathname === '/rest/v1/rpc/submit_callme_activation_payment') {
       const fields = JSON.parse(body);
       assert.equal(fields.p_user, user);
@@ -56,9 +64,10 @@ test('a submitted transfer unlocks only after a Supabase administrator approves 
     const body = await handleDeviceActivation({headers:{authorization:'Bearer ' + buyerToken},body:{action,device,claim,...fields}},res);
     return {code:res.code,...body};
   };
-  const approve = () => handleActivationAdmin({
+  const adminAction = path => handleActivationAdmin({
     method:'POST', headers:{'x-morphly-admin':'1',cookie:'__Host-callme_admin=' + token}, body:{id:payment},
-  }, response(), '/activations/approve');
+  }, response(), '/activations/' + path);
+  const approve = () => adminAction('approve');
 
   const anonymous = response();
   await handleDeviceActivation({body:{action:'status',device,claim}},anonymous);
@@ -71,6 +80,8 @@ test('a submitted transfer unlocks only after a Supabase administrator approves 
   assert.equal((await activate('submit', {paymentMethod:method,transactionHash:'c'.repeat(64)})).status,'submitted');
   assert.equal((await activate('status')).status,'pending');
   await assert.rejects(approve(), {status:403});
+  await assert.rejects(adminAction('key'), {status:403});
+  await assert.rejects(adminAction('deactivate'), {status:403});
   assert.equal((await activate('status')).key,undefined);
   authorized = true;
   assert.deepEqual(await approve(), {ok:true});
@@ -79,6 +90,14 @@ test('a submitted transfer unlocks only after a Supabase administrator approves 
   assert.match(key,/^[a-f0-9]{64}$/);
   assert.equal((await activate('verify', {key})).active,true);
   assert.equal((await activate('verify', {key,device:'d'.repeat(64)})).active,false);
+  assert.deepEqual(await adminAction('key'), {key});
+  assert.deepEqual(await adminAction('deactivate'), {ok:true});
+  assert.deepEqual(await adminAction('deactivate'), {ok:true});
+  assert.equal(record.status,'completed');
+  assert.equal(record.activation_revoked_by,admin);
+  await assert.rejects(adminAction('key'), {status:409});
+  assert.equal((await activate('status')).status,'revoked');
+  assert.deepEqual(await activate('verify', {key}), {code:200,active:false,revoked:true});
 });
 
 test('sign-up waits for email confirmation and refresh keeps the same Supabase account', async t => {

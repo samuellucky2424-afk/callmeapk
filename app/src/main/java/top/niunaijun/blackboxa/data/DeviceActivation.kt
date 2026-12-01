@@ -27,16 +27,23 @@ internal object DeviceActivation {
 
     fun withAccess(activity: AppCompatActivity, unlocked: () -> Unit) {
         val key = prefs(activity).getString("key", null)
-        when {
-            isActive(activity) -> unlocked()
-            key != null -> verify(activity, key, unlocked)
-            else -> options(activity, unlocked)
-        }
+        if (key != null) verify(activity, key, unlocked)
+        else options(activity, unlocked)
     }
 
     fun checkOnOpen(activity: AppCompatActivity) {
         val stored = prefs(activity)
-        if (CallMeAccount.userId(activity) == null || stored.contains("key") || !stored.contains("claim")) return
+        if (CallMeAccount.userId(activity) == null) return
+        val key = stored.getString("key", null)
+        if (key != null) {
+            if (isActive(activity)) {
+                request(activity, "verify", key, silent = true) { result ->
+                    if (!result.optBoolean("active")) clearActivation(activity, key)
+                }
+            }
+            return
+        }
+        if (!stored.contains("claim")) return
         request(activity, "status", silent = true) { result ->
             if (!prefs(activity).contains("key")) displayApprovedKey(activity, result) {}
         }
@@ -66,11 +73,23 @@ internal object DeviceActivation {
                 activate(activity, key)
                 unlocked()
             } else {
-                prefs(activity).edit().remove("key").apply()
-                Toast.makeText(activity, "This key is invalid for this device.", Toast.LENGTH_LONG).show()
-                options(activity, unlocked)
+                clearActivation(activity, key)
+                if (it.optBoolean("revoked")) {
+                    Toast.makeText(activity, "This device was deactivated. Contact CALL ME support.", Toast.LENGTH_LONG).show()
+                } else {
+                    Toast.makeText(activity, "This key is invalid for this device.", Toast.LENGTH_LONG).show()
+                    options(activity, unlocked)
+                }
             }
         }
+    }
+
+    private fun clearActivation(context: Context, key: String) {
+        val stored = prefs(context)
+        if (stored.getString("key", null) != key) return
+        verifiedIdentity = null
+        stored.edit().remove("key").apply()
+        top.niunaijun.blackboxa.vcam.LocalVideoSource.stop()
     }
 
     private fun paymentDetails(activity: AppCompatActivity, method: JSONObject, unlocked: () -> Unit) {
@@ -141,6 +160,7 @@ internal object DeviceActivation {
             if (!displayApprovedKey(activity, result, unlocked)) {
                 val message = when (result.optString("status")) {
                     "pending" -> "Your payment is awaiting admin approval."
+                    "revoked" -> "This device was deactivated. Contact CALL ME support."
                     "unavailable" -> "This activation request could not be approved."
                     else -> "No payment is recorded for this device."
                 }
@@ -173,6 +193,7 @@ internal object DeviceActivation {
         details: JSONObject = JSONObject(), silent: Boolean = false, onSuccess: (JSONObject) -> Unit
     ) {
         val context = activity.applicationContext
+        val user = CallMeAccount.userId(context)
         executor.execute {
             val result = runCatching {
                 val body = details.put("action", action).put("device", deviceId(context))
@@ -182,7 +203,7 @@ internal object DeviceActivation {
                 CallMeAccount.post("device-activation", body, token)
             }
             activity.runOnUiThread {
-                if (!activity.isFinishing && !activity.isDestroyed) {
+                if (!activity.isFinishing && !activity.isDestroyed && (CallMeAccount.userId(context) == user || (CallMeAccount.userId(context) == null && (result.exceptionOrNull() as? CallMeAccount.RequestError)?.status == 401))) {
                     result.fold(onSuccess) {
                         if (it is CallMeAccount.RequestError && it.status == 401 && !silent) {
                             CallMeAccount.signOut(context)

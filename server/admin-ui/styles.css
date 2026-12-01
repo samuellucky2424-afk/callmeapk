@@ -66,3 +66,6 @@ input.f,select.f,textarea.f{border:1px solid var(--line);border-radius:16px;padd
     75% { transform: translateX(-1px); }
   }
 }
+
+.activation-key{width:min(550px,90vw);margin:auto;border:1px solid var(--line)}
+.activation-key input{margin:8px 0 12px}

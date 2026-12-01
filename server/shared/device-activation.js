@@ -24,16 +24,16 @@ function keySecret() {
   return value;
 }
 
-function isApproved(payment) {
-  return Boolean(payment?.activation_approved_at && ['completed', 'confirmed'].includes(payment.status));
+export function isApproved(payment) {
+  return Boolean(payment?.activation_approved_at && !payment.activation_revoked_at && ['completed', 'confirmed'].includes(payment.status));
 }
 
-function activationKey(payment) {
+export function activationKey(payment) {
   return crypto.createHmac('sha256', keySecret()).update(`${payment.id}:${payment.activation_device}`).digest('hex');
 }
 
 async function findPayment(device) {
-  const rows = await supabase('/rest/v1/crypto_payments?select=id,user_id,activation_device,activation_claim_hash,activation_tx_hash,activation_approved_at,status&activation_device=eq.' + device + '&limit=1');
+  const rows = await supabase('/rest/v1/crypto_payments?select=id,user_id,activation_device,activation_claim_hash,activation_tx_hash,activation_approved_at,activation_revoked_at,status&activation_device=eq.' + device + '&limit=1');
   return rows[0];
 }
 
@@ -58,7 +58,7 @@ export async function handleDeviceActivation(req, res) {
       const payment = await findPayment(device);
       const active = Boolean(payment?.user_id === user.id && isApproved(payment) &&
         typeof key === 'string' && credential.test(key) && equal(key, activationKey(payment)));
-      return res.json({ active });
+      return res.json({active, revoked:Boolean(payment?.user_id === user.id && payment.activation_revoked_at)});
     }
     if (!['status', 'submit'].includes(action)) return res.status(400).json({error:'Invalid activation action.'});
     if (typeof claim !== 'string' || !credential.test(claim)) return res.status(400).json({error:'Invalid activation credentials.'});
@@ -70,6 +70,7 @@ export async function handleDeviceActivation(req, res) {
       if (isApproved(payment)) {
         return res.json({ status: 'finished', key: activationKey(payment) });
       }
+      if (payment.activation_revoked_at) return res.json({status:'revoked'});
       return res.json({ status: payment.status === 'pending' ? 'pending' : 'unavailable' });
     }
     keySecret();

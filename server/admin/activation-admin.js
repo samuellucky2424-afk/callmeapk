@@ -1,4 +1,5 @@
-﻿import {checkCsrf} from './firestore-admin.js';
+import {activationKey, isApproved} from '../shared/device-activation.js';
+import {checkCsrf} from './firestore-admin.js';
 import {fail, supabase} from '../shared/callme-supabase.js';
 
 const COOKIE = '__Host-callme_admin';
@@ -57,13 +58,30 @@ export async function handleActivationAdmin(req, res, path) {
   const admin = await requireActivationAdmin(req);
   if (req.method === 'GET' && path === '/me') return admin;
   if (req.method === 'GET' && path === '/activations') {
-    const select = 'id,amount,currency,crypto_currency,status,activation_tx_hash,activation_network,activation_destination,created_at,confirmed_at';
+    const select = 'id,user_id,users!user_id(email),amount,currency,crypto_currency,status,activation_tx_hash,activation_network,activation_destination,activation_revoked_at,created_at,confirmed_at';
+    const page = Number(req.query?.page || 1);
+    if (!Number.isSafeInteger(page) || page < 1 || page > 10000) fail('Invalid activation page', 400);
     const base = '/rest/v1/crypto_payments?select=' + select + '&activation_device=not.is.null';
     const [pending, approved] = await Promise.all([
       supabase(base + '&activation_approved_at=is.null&status=eq.pending&order=created_at.asc,id.asc&limit=100'),
-      supabase(base + '&activation_approved_at=not.is.null&order=confirmed_at.desc,id.desc&limit=50'),
+      supabase(base + '&activation_approved_at=not.is.null&order=confirmed_at.desc,id.desc&limit=51&offset=' + (page - 1) * 50),
     ]);
-    return { pending, approved };
+    return {pending, approved:approved.slice(0,50), hasMore:approved.length > 50};
+  }
+  if (req.method === 'POST' && ['/activations/key','/activations/deactivate'].includes(path)) {
+    const id = req.body?.id;
+    if (typeof id !== 'string' || !uuid.test(id)) fail('Invalid activation ID', 400);
+    const recordUrl = '/rest/v1/crypto_payments?id=eq.' + id + '&activation_device=not.is.null';
+    const [payment] = await supabase(recordUrl + '&select=id,status,activation_device,activation_approved_at,activation_revoked_at&limit=1');
+    if (!payment) fail('Activation payment not found', 404);
+    if (path === '/activations/deactivate' && payment.activation_revoked_at) return {ok:true};
+    if (!isApproved(payment)) fail('This device activation is inactive', 409);
+    if (path === '/activations/key') return {key:activationKey(payment)};
+    await supabase(recordUrl + '&activation_approved_at=not.is.null&activation_revoked_at=is.null&status=in.(completed,confirmed)', {
+      method:'PATCH', prefer:'return=minimal',
+      body:{activation_revoked_at:new Date().toISOString(), activation_revoked_by:admin.uid},
+    });
+    return {ok:true};
   }
   if (req.method === 'POST' && path === '/activations/approve') {
     const id = req.body?.id;

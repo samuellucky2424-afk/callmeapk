@@ -87,17 +87,27 @@ function shell(inner) {
 /* ---------- pages ---------- */
 const P = {};
 P.activations = async () => {
-  const {pending, approved} = await api('/activations');
-  const columns = ['Submitted', 'Amount', 'Network', 'Transaction hash', 'Receiving wallet', 'Action'];
-  const rows = (items, review) => items.map(payment => [
-    date(payment.created_at), esc(payment.currency) + ' ' + esc(payment.amount) + ' in ' + esc(payment.crypto_currency),
-    esc(payment.activation_network), '<code>' + esc(payment.activation_tx_hash) + '</code>',
-    '<code>' + esc(payment.activation_destination) + '</code>',
-    review ? '<button class="btn p s" data-approve-activation="' + esc(payment.id) + '">Confirm payment</button>' : pill('verified'),
-  ]);
+  const page = state.activationPage || 1;
+  const {pending, approved, hasMore} = await api('/activations?page=' + page);
+  const columns = ['User', 'Submitted', 'Amount', 'Network', 'Transaction hash', 'Receiving wallet', 'Action'];
+  const rows = (items, review) => items.map(payment => {
+    const id = esc(payment.id);
+    const action = review ? '<button class="btn p s" data-approve-activation="' + id + '">Confirm payment</button>'
+      : payment.activation_revoked_at ? pill('deactivated')
+      : '<button class="btn s" data-show-activation="' + id + '">Show key</button> ' +
+        '<button class="btn s" data-deactivate-activation="' + id + '">Deactivate</button>';
+    return [
+      esc(payment.users?.email || payment.user_id), date(payment.created_at),
+      esc(payment.currency) + ' ' + esc(payment.amount) + ' in ' + esc(payment.crypto_currency),
+      esc(payment.activation_network), '<code>' + esc(payment.activation_tx_hash) + '</code>',
+      '<code>' + esc(payment.activation_destination) + '</code>', action,
+    ];
+  });
   return '<div class="card"><h3>Pending activation payments</h3><p>Check the amount, network and receiving wallet against the on-chain transaction before confirming.</p>' +
-    table(columns, rows(pending, true)) + '</div><div class="card"><h3>Recently approved</h3>' +
-    table(columns, rows(approved, false)) + '</div>';
+    table(columns, rows(pending, true)) + '</div><div class="card"><h3>Approved activation payments</h3>' +
+    table(columns, rows(approved, false)) +
+    (page > 1 ? '<button class="btn s" data-activation-page="' + (page - 1) + '">Previous</button> ' : '') +
+    (hasMore ? '<button class="btn s" data-activation-page="' + (page + 1) + '">Next</button>' : '') + '</div>';
 };
 
 P.overview = async () => {
@@ -200,6 +210,53 @@ P.settings = async () => {
 
 /* ---------- actions ---------- */
 function bind() {
+  document.querySelectorAll('[data-activation-page]').forEach(button => {
+    button.onclick = () => {
+      state.activationPage = Number(button.dataset.activationPage);
+      go('activations');
+    };
+  });
+  document.querySelectorAll('[data-show-activation]').forEach(button => {
+    button.onclick = async () => {
+      button.disabled = true;
+      try {
+        const {key} = await api('/activations/key', {method:'POST', body:{id:button.dataset.showActivation}});
+        const dialog = document.createElement('dialog');
+        dialog.className = 'card activation-key';
+        dialog.innerHTML = '<h3>Device activation key</h3><input class="f mono" aria-label="Device activation key" readonly>' +
+          '<button class="btn p s" type="button">Copy key</button> <form method="dialog" style="display:inline"><button class="btn s">Close</button></form>';
+        const input = dialog.querySelector('input');
+        input.value = key;
+        dialog.querySelector('button').onclick = async () => {
+          try {
+            await navigator.clipboard.writeText(input.value);
+            toast('Key copied.');
+          } catch {
+            input.select();
+            toast('Copy the selected key.');
+          }
+        };
+        dialog.addEventListener('close', () => dialog.remove(), {once:true});
+        document.body.append(dialog);
+        dialog.showModal();
+      } catch (error) { toast(error.message); }
+      finally { button.disabled = false; }
+    };
+  });
+  document.querySelectorAll('[data-deactivate-activation]').forEach(button => {
+    button.onclick = async () => {
+      if (!confirm('Deactivate this device? Its activation key will stop working.')) return;
+      button.disabled = true;
+      try {
+        await api('/activations/deactivate', {method:'POST', body:{id:button.dataset.deactivateActivation}});
+        toast('Device deactivated.');
+        await go('activations');
+      } catch (error) {
+        toast(error.message);
+        button.disabled = false;
+      }
+    };
+  });
   document.querySelectorAll('[data-approve-activation]').forEach(button => {
     button.onclick = async () => {
       if (!confirm('Confirm that this crypto transfer has settled? This activates the device.')) return;

@@ -46,7 +46,7 @@ function existingSubmission(res, payment, { userId, device, txHash }) {
     }
     return res.status(409).json({error:'This Bitcoin transaction ID was already submitted. Ask the admin to review the existing payment.'});
   }
-  if (payment.user_id === userId && payment.activation_tx_hash === txHash) {
+  if (payment.user_id === userId && (txHash === null || payment.activation_tx_hash === txHash)) {
     if (isApproved(payment)) return res.status(409).json({error:approvedPaymentHelp});
     if (payment.status === 'pending') return res.status(409).json({error:'This payment is already awaiting admin approval.'});
     return res.status(409).json({error:'This payment was already reviewed. Contact CALL ME support.'});
@@ -54,7 +54,7 @@ function existingSubmission(res, payment, { userId, device, txHash }) {
   return res.status(409).json({error:'An activation request already exists for this device.'});
 }
 
-function normalizedHash(value) {
+export function normalizedHash(value) {
   if (typeof value !== 'string') return '';
   const hash = value.trim();
   return /^[a-f\d]{64}$/i.test(hash) ? hash.toLowerCase() : '';
@@ -94,8 +94,9 @@ export async function handleDeviceActivation(req, res) {
       return res.json({ status: payment.status === 'pending' ? 'pending' : 'unavailable' });
     }
     keySecret();
-    const txHash = normalizedHash(transactionHash);
-    if (paymentMethod !== BITCOIN_METHOD_ID || !txHash) return res.status(400).json({error:'Enter a valid Bitcoin transaction ID.'});
+    if (paymentMethod !== BITCOIN_METHOD_ID) return res.status(400).json({error:'This payment method is unavailable.'});
+    const txHash = transactionHash == null ? null : normalizedHash(transactionHash);
+    if (txHash === '') return res.status(400).json({error:'Enter a valid Bitcoin transaction ID.'});
     const submission = {userId:user.id, device, txHash};
     if (payment) return existingSubmission(res, payment, submission);
     await bitcoinMethod();
@@ -107,14 +108,14 @@ export async function handleDeviceActivation(req, res) {
     } catch (error) {
       if (error.code !== '23505') throw error;
       const [devicePayment, transactionPayment] = await Promise.all([
-        findPayment(device), findPayment(txHash, 'activation_tx_hash'),
+        findPayment(device), txHash && findPayment(txHash, 'activation_tx_hash'),
       ]);
       const existing = devicePayment || transactionPayment;
       if (!existing) throw error;
       return existingSubmission(res, existing, submission);
     }
     const saved = await findPayment(device);
-    if (!saved || saved.id !== id || saved.user_id !== user.id || saved.activation_tx_hash !== txHash ||
+    if (!saved || saved.id !== id || saved.user_id !== user.id || (txHash !== null && saved.activation_tx_hash !== txHash) ||
         !equal(saved.activation_claim_hash, claimHash)) {
       console.error('Activation submission did not match a saved payment');
       return res.status(503).json({error:'Could not confirm the submission. Use Check payment before trying again.'});

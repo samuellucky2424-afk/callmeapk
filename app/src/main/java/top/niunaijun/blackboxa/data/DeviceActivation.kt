@@ -55,7 +55,7 @@ internal object DeviceActivation {
             .setMessage("A one-time USD 30 crypto purchase activates uploads and app cloning on this device.")
             .setPositiveButton("Pay with Bitcoin") { _, _ ->
                 request(activity, "methods") { result ->
-                    result.optJSONObject("method")?.let { paymentDetails(activity, it, unlocked) }
+                    result.optJSONObject("method")?.let { paymentDetails(activity, it) }
                 }
             }
             .setNeutralButton("Check payment") { _, _ -> checkPayment(activity, unlocked) }
@@ -92,7 +92,7 @@ internal object DeviceActivation {
         top.niunaijun.blackboxa.vcam.LocalVideoSource.stop()
     }
 
-    private fun paymentDetails(activity: AppCompatActivity, method: JSONObject, unlocked: () -> Unit) {
+    private fun paymentDetails(activity: AppCompatActivity, method: JSONObject) {
         val address = method.getString("wallet_address")
         if (address != "bc1q6qrjcyhghpfl8uajdydy2885gcg5x0lf033sn3") {
             Toast.makeText(activity, "Bitcoin checkout is unavailable.", Toast.LENGTH_LONG).show()
@@ -120,39 +120,20 @@ internal object DeviceActivation {
         MaterialAlertDialogBuilder(activity)
             .setTitle("Bitcoin activation payment")
             .setView(view)
-            .setPositiveButton("I have paid") { _, _ -> submitHash(activity, method, unlocked) }
+            .setPositiveButton("I have paid") { _, _ -> submitPayment(activity, method) }
             .setNeutralButton("Copy address") { _, _ ->
                 copy(activity, "Bitcoin address", address)
-                paymentDetails(activity, method, unlocked)
+                paymentDetails(activity, method)
             }.setNegativeButton("Close", null).show()
     }
 
-    private fun submitHash(activity: AppCompatActivity, method: JSONObject, unlocked: () -> Unit) {
-        val input = EditText(activity).apply {
-            hint = "Bitcoin transaction ID"
-            setSingleLine()
+    private fun submitPayment(activity: AppCompatActivity, method: JSONObject) {
+        val details = JSONObject().put("paymentMethod", method.getString("id"))
+        request(activity, "submit", details = details) {
+            MaterialAlertDialogBuilder(activity).setTitle("Payment submitted")
+                .setMessage("An admin will verify the transfer. Your activation key will appear when you next open CALL ME after approval.")
+                .setPositiveButton("OK", null).show()
         }
-        val dialog = MaterialAlertDialogBuilder(activity).setTitle("Submit crypto payment").setView(input)
-            .setPositiveButton("Submit for review", null)
-            .setNegativeButton("Back") { _, _ -> paymentDetails(activity, method, unlocked) }.create()
-        dialog.setOnShowListener {
-            dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).setOnClickListener {
-                val hash = input.text.toString().trim()
-                if (!hash.matches(Regex("[a-fA-F0-9]{64}"))) {
-                    input.error = "Enter the 64-character Bitcoin transaction ID."
-                    return@setOnClickListener
-                }
-                dialog.dismiss()
-                val details = JSONObject().put("paymentMethod", method.getString("id")).put("transactionHash", hash)
-                request(activity, "submit", details = details) {
-                    MaterialAlertDialogBuilder(activity).setTitle("Payment submitted")
-                        .setMessage("An admin will review the transfer. Your activation key will appear when you next open CALL ME after approval.")
-                        .setPositiveButton("OK", null).show()
-                }
-            }
-        }
-        dialog.setOnCancelListener { paymentDetails(activity, method, unlocked) }
-        dialog.show()
     }
 
     private fun checkPayment(activity: AppCompatActivity, unlocked: () -> Unit) {

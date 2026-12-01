@@ -1,4 +1,4 @@
-import {activationKey, isApproved} from '../shared/device-activation.js';
+import {activationKey, isApproved, normalizedHash} from '../shared/device-activation.js';
 import {checkCsrf} from './firestore-admin.js';
 import {fail, supabase} from '../shared/callme-supabase.js';
 
@@ -86,13 +86,19 @@ export async function handleActivationAdmin(req, res, path) {
   if (req.method === 'POST' && path === '/activations/approve') {
     const id = req.body?.id;
     if (typeof id !== 'string' || !uuid.test(id)) fail('Invalid activation ID', 400);
+    const transactionHash = req.body?.transactionHash;
+    const txHash = transactionHash == null ? null : normalizedHash(transactionHash);
+    if (txHash === '') fail('Enter the 64-character Bitcoin transaction ID', 400);
     try {
-      await supabase('/rest/v1/rpc/approve_callme_activation_payment', {
-        method:'POST', body:{p_payment:id,p_admin:admin.uid},
+      await supabase('/rest/v1/rpc/approve_callme_bitcoin_receipt', {
+        method:'POST', body:{p_payment:id,p_admin:admin.uid,p_tx_hash:txHash},
       });
     } catch (error) {
       if (error.code === 'P0002') fail('Activation payment not found', 404);
+      if (error.code === '22004') fail('Enter the verified Bitcoin transaction ID', 400);
       if (error.code === '22023') fail('Activation payment is no longer pending', 409);
+      if (error.code === 'P0001') fail('This request already has a different transaction ID', 409);
+      if (error.code === '23505') fail('This Bitcoin transaction ID is already assigned to another request', 409);
       if (error.code === '42501') fail('Administrator access required', 403);
       throw error;
     }

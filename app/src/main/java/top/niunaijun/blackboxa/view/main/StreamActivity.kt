@@ -565,11 +565,12 @@ class StreamActivity : BaseActivity() {
     }
 
     private fun openTelegram() {
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://t.me/Luckyweb0"))
+        val link = "https://t.me/formatboycommunity"
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(link))
         try {
             startActivity(intent)
         } catch (e: Exception) {
-            Toast.makeText(this, "Telegram link: https://t.me/Luckyweb0", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Telegram link: $link", Toast.LENGTH_LONG).show()
         }
     }
 

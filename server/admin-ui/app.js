@@ -96,14 +96,17 @@ P.activations = async () => {
       : payment.activation_revoked_at ? pill('deactivated')
       : '<button class="btn s" data-show-activation="' + id + '">Show key</button> ' +
         '<button class="btn s" data-deactivate-activation="' + id + '">Deactivate</button>';
+    const transaction = review && !payment.activation_tx_hash
+      ? '<input class="f" data-activation-transaction aria-label="Verified Bitcoin transaction ID" placeholder="Verified transaction ID" spellcheck="false" maxlength="64">'
+      : '<code>' + esc(payment.activation_tx_hash) + '</code>';
     return [
       esc(payment.users?.email || payment.user_id), date(payment.created_at),
       esc(payment.currency) + ' ' + esc(payment.amount) + ' in ' + esc(payment.crypto_currency),
-      esc(payment.activation_network), '<code>' + esc(payment.activation_tx_hash) + '</code>',
+      esc(payment.activation_network), transaction,
       '<code>' + esc(payment.activation_destination) + '</code>', action,
     ];
   });
-  return '<div class="card"><h3>Pending activation payments</h3><p>Check the amount, network and receiving wallet against the on-chain transaction before confirming.</p>' +
+  return '<div class="card"><h3>Pending activation payments</h3><p>Match the request to a settled Bitcoin transfer. Check the amount and receiving wallet, then enter the verified transaction ID if the field is blank.</p>' +
     table(columns, rows(pending, true)) + '</div><div class="card"><h3>Approved activation payments</h3>' +
     table(columns, rows(approved, false)) +
     (page > 1 ? '<button class="btn s" data-activation-page="' + (page - 1) + '">Previous</button> ' : '') +
@@ -259,10 +262,17 @@ function bind() {
   });
   document.querySelectorAll('[data-approve-activation]').forEach(button => {
     button.onclick = async () => {
+      const input = button.closest('tr').querySelector('[data-activation-transaction]');
+      const transactionHash = input?.value.trim();
+      if (input && !/^[a-f0-9]{64}$/i.test(transactionHash)) {
+        toast('Enter the 64-character Bitcoin transaction ID.');
+        input.focus();
+        return;
+      }
       if (!confirm('Confirm that this crypto transfer has settled? This activates the device.')) return;
       button.disabled = true;
       try {
-        await api('/activations/approve', {method:'POST', body:{id:button.dataset.approveActivation}});
+        await api('/activations/approve', {method:'POST', body:{id:button.dataset.approveActivation,transactionHash}});
         toast('Payment confirmed and device activated.');
         await go('activations');
       } catch (error) {

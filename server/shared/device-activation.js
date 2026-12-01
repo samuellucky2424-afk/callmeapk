@@ -24,6 +24,10 @@ function keySecret() {
   return value;
 }
 
+function isApproved(payment) {
+  return Boolean(payment?.activation_approved_at && ['completed', 'confirmed'].includes(payment.status));
+}
+
 function activationKey(payment) {
   return crypto.createHmac('sha256', keySecret()).update(`${payment.id}:${payment.activation_device}`).digest('hex');
 }
@@ -52,7 +56,7 @@ export async function handleDeviceActivation(req, res) {
     }
     if (action === 'verify') {
       const payment = await findPayment(device);
-      const active = Boolean(payment?.user_id === user.id && payment.activation_approved_at && payment.status === 'confirmed' &&
+      const active = Boolean(payment?.user_id === user.id && isApproved(payment) &&
         typeof key === 'string' && credential.test(key) && equal(key, activationKey(payment)));
       return res.json({ active });
     }
@@ -63,7 +67,7 @@ export async function handleDeviceActivation(req, res) {
     const claimHash = sha256(claim);
     if (action === 'status') {
       if (!payment || payment.user_id !== user.id || !equal(payment.activation_claim_hash, claimHash)) return res.json({ status: 'none' });
-      if (payment.activation_approved_at && payment.status === 'confirmed') {
+      if (isApproved(payment)) {
         return res.json({ status: 'finished', key: activationKey(payment) });
       }
       return res.json({ status: payment.status === 'pending' ? 'pending' : 'unavailable' });

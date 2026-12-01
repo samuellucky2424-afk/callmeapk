@@ -46,7 +46,7 @@ test('a submitted transfer unlocks only after a Supabase administrator approves 
     } else if (path.pathname === '/rest/v1/admin_users') value = authorized ? [{user_id:admin,email:'admin@example.test'}] : [];
     else if (path.pathname === '/rest/v1/rpc/approve_callme_activation_payment') {
       assert.deepEqual(JSON.parse(body), {p_payment:payment,p_admin:admin});
-      record = {...record, status:'confirmed', activation_approved_at:'2026-11-30'};
+      record = {...record, status:'completed', activation_approved_at:'2026-11-30'};
       value = payment;
     } else assert.fail('Unexpected Supabase request: ' + path.pathname);
     return Response.json(value);

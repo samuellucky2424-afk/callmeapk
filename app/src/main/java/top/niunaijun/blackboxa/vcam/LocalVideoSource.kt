@@ -8,30 +8,50 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
 import android.os.SystemClock
+import com.example.vcam.Nv21Converter
 import com.example.vcam.SharedFrameMemory
 import com.example.vcam.VirtualCameraBridge
 import com.example.vcam.VirtualCameraPreset
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /** Decodes only the video track and publishes frames at their presentation times. */
 internal object LocalVideoSource {
+    data class Playback(val uri: Uri? = null, val rotation: Int = 0, val muted: Boolean = true,
+                        val playing: Boolean = false, val failed: Boolean = false)
+
     private val lock = Any()
     private var worker: Thread? = null
+    private val state = MutableStateFlow(Playback())
+    val playback = state.asStateFlow()
 
-    fun play(context: Context, uri: Uri, onPlayback: (Boolean) -> Unit) {
+    fun play(context: Context, uri: Uri) {
         synchronized(lock) {
             worker?.interrupt()
-            worker = Thread({ decode(context, uri, onPlayback) }, "CallMeLocalVideo").apply { start() }
+            state.value = Playback(uri = uri)
+            worker = Thread({ decode(context, uri) }, "CallMeLocalVideo").apply { start() }
         }
+    }
+
+    fun rotate() = synchronized(lock) {
+        val current = state.value
+        state.value = current.copy(rotation = (current.rotation + 90) % 360)
+    }
+
+    fun toggleMute() = synchronized(lock) {
+        val current = state.value
+        state.value = current.copy(muted = !current.muted)
     }
 
     fun stop() {
         synchronized(lock) {
             worker?.interrupt()
             worker = null
+            state.value = Playback()
         }
     }
 
-    private fun decode(context: Context, uri: Uri, onPlayback: (Boolean) -> Unit) {
+    private fun decode(context: Context, uri: Uri) {
         val slot = VirtualCameraBridge.DEFAULT_SLOT
         val token = java.util.UUID.randomUUID().toString()
         val extractor = MediaExtractor()
@@ -44,6 +64,11 @@ internal object LocalVideoSource {
             }
             extractor.selectTrack(track)
             val format = extractor.getTrackFormat(track)
+            val recordedRotation = if (format.containsKey(MediaFormat.KEY_ROTATION)) {
+                Math.floorMod(format.getInteger(MediaFormat.KEY_ROTATION), 360).takeIf { it % 90 == 0 } ?: 0
+            } else 0
+            // Image output exposes the encoded pixels. Apply the file's display rotation below.
+            format.setInteger(MediaFormat.KEY_ROTATION, 0)
             format.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible)
             val codec = MediaCodec.createDecoderByType(requireNotNull(format.getString(MediaFormat.KEY_MIME)))
             decoder = codec
@@ -61,6 +86,7 @@ internal object LocalVideoSource {
             var frameIntervalNs = 1_000_000_000L / framesPerSecond
             var loopFrames = 0
             var converter: Nv21Planes? = null
+            var rotated = ByteArray(0)
 
             while (!Thread.currentThread().isInterrupted) {
                 if (!inputEnded) {
@@ -102,20 +128,29 @@ internal object LocalVideoSource {
                             current
                         }
                         waitUntil(dueNs)
+                        val rotation = (recordedRotation + state.value.rotation) % 360
+                        val quarterTurn = rotation == 90 || rotation == 270
+                        val outputWidth = if (quarterTurn) frame.height else frame.width
+                        val outputHeight = if (quarterTurn) frame.width else frame.height
+                        val output = if (rotation == 0) frame.data else {
+                            if (rotated.size != frame.data.size) rotated = ByteArray(frame.data.size)
+                            Nv21Converter.rotateNv21Into(frame.data, frame.width, frame.height, rotation, rotated)
+                            rotated
+                        }
                         synchronized(lock) {
                             if (worker !== Thread.currentThread()) return
                             if (!published) {
-                                VirtualCameraBridge.startSession(slot, token, frame.width, frame.height, VirtualCameraPreset.DEFAULT)
+                                VirtualCameraBridge.startSession(slot, token, outputWidth, outputHeight, VirtualCameraPreset.DEFAULT)
                                 VirtualCameraBridge.setActiveSource(context, VirtualCameraBridge.SOURCE_LOCAL_VIDEO)
                             }
-                            check(VirtualCameraBridge.publishNv21(slot, token, frame.data, frame.width, frame.height, System.nanoTime()))
-                            VirtualCameraSurfaceService.queueLocalFrame(frame.data, frame.width, frame.height)
+                            check(VirtualCameraBridge.publishNv21(slot, token, output, outputWidth, outputHeight, System.nanoTime()))
+                            VirtualCameraSurfaceService.queueLocalFrame(output, outputWidth, outputHeight)
+                            if (!published) {
+                                published = true
+                                state.value = state.value.copy(playing = true)
+                            }
                         }
                         loopFrames++
-                        if (!published) {
-                            published = true
-                            onPlayback(true)
-                        }
                     }
                 } finally {
                     codec.releaseOutputBuffer(index, false)
@@ -142,7 +177,7 @@ internal object LocalVideoSource {
         } catch (error: Exception) {
             android.util.Log.w("CallMeLocalVideo", "Local video playback failed", error)
             synchronized(lock) {
-                if (worker === Thread.currentThread()) onPlayback(false)
+                if (worker === Thread.currentThread()) state.value = Playback(failed = true)
             }
         } finally {
             runCatching { decoder?.release() }

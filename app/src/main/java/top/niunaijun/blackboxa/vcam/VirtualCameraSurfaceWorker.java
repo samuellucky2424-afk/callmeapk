@@ -291,7 +291,7 @@ public final class VirtualCameraSurfaceWorker {
             source = new byte[safeLength];
             System.arraycopy(nv21, 0, source, 0, safeLength);
         }
-        int rotationDegrees = rotationForTarget(safeWidth, safeHeight, safeOutputWidth, safeOutputHeight);
+        int rotationDegrees = localVideo ? 0 : rotationForTarget(safeWidth, safeHeight, safeOutputWidth, safeOutputHeight);
         if (rotationDegrees == 90 || rotationDegrees == 270) {
             source = Nv21Converter.rotateNv21(source, safeWidth, safeHeight, rotationDegrees);
             int rotatedWidth = safeHeight;

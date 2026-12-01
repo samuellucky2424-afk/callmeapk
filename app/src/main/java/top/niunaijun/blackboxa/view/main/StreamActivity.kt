@@ -20,7 +20,11 @@ import android.view.animation.ScaleAnimation
 import android.widget.Toast
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import com.example.vcam.VirtualCameraBridge
+import kotlinx.coroutines.launch
 import org.json.JSONObject
 import top.niunaijun.blackboxa.BuildConfig
 import top.niunaijun.blackboxa.R
@@ -32,6 +36,7 @@ import top.niunaijun.blackboxa.data.StreamAuthManager
 import top.niunaijun.blackboxa.data.StreamPreviewBridge
 import top.niunaijun.blackboxa.data.StreamSessionController
 import top.niunaijun.blackboxa.view.base.BaseActivity
+import top.niunaijun.blackboxa.vcam.LocalVideoSource
 
 class StreamActivity : BaseActivity() {
 
@@ -113,7 +118,6 @@ class StreamActivity : BaseActivity() {
                         consecutiveCreditSyncFailures = 0
                         StreamAuthManager.setWalletBalance(this@StreamActivity, balance)
                         runOnUiThread {
-                            updateSessionBalanceUI(balance)
                             if (response.optBoolean("shouldStop")) stopForCreditFailure("This session has ended.")
                         }
                     } catch (_: Exception) {
@@ -169,6 +173,7 @@ class StreamActivity : BaseActivity() {
         showSplashState()
 
         setupListeners()
+        observeLocalVideo()
 
         authInProgress = savedInstanceState?.getBoolean("authInProgress") == true
         if (CallMeAccount.userId(this) == null) {
@@ -293,10 +298,6 @@ class StreamActivity : BaseActivity() {
         binding.layoutAccount.visibility = View.GONE
 
         fetchPackagesFromBackend()
-    }
-
-    private fun showStarterPackState() {
-        showPlanSelectionState()
     }
 
     private fun showPlanSelectionState() {
@@ -473,10 +474,7 @@ class StreamActivity : BaseActivity() {
     }
 
     private fun fetchBalanceFromBackend() {
-        if (!StreamAuthManager.isLoggedIn(this)) {
-            updateSessionBalanceUI(0)
-            return
-        }
+        if (!StreamAuthManager.isLoggedIn(this)) return
         networkExecutor.execute {
             try {
                 val token = StreamAuthManager.getValidIdToken(
@@ -497,20 +495,14 @@ class StreamActivity : BaseActivity() {
                     }
                     val balanceJson = JSONObject(jsonStr)
                     val fetchedBalance = balanceJson.optDouble("balance", -1.0).toInt()
-                    val fetchedUsed = balanceJson.optInt("used", -1)
 
                     if (fetchedBalance >= 0) {
                         StreamAuthManager.setWalletBalance(this, fetchedBalance)
                         promotePendingPlan(fetchedBalance)
                         runOnUiThread {
-                            updateSessionBalanceUI(fetchedBalance, fetchedUsed)
                             if (binding.layoutAccount.visibility == View.VISIBLE) {
                                 updateAccountOverlayFromBalance(balanceJson)
                             }
-                        }
-                    } else {
-                        runOnUiThread {
-                            updateSessionBalanceUI()
                         }
                     }
                 } else if (responseCode == 401 || responseCode == 403) {
@@ -523,36 +515,10 @@ class StreamActivity : BaseActivity() {
                         ).show()
                         showDashboardState()
                     }
-                } else {
-                    runOnUiThread {
-                        updateSessionBalanceUI()
-                    }
                 }
             } catch (e: Exception) {
                 e.printStackTrace()
-                runOnUiThread {
-                    updateSessionBalanceUI()
-                }
             }
-        }
-    }
-
-    private fun updateSessionBalanceUI(overrideRemaining: Int? = null, overrideUsed: Int? = null) {
-        val remaining = overrideRemaining ?: StreamAuthManager.getWalletBalance(this)
-        val used = (overrideUsed ?: 0).coerceAtLeast(0)
-        val planTotal = maxOf(remaining + used, remaining, 1)
-
-        binding.tvSessionPlanTotal.text = "$planTotal CR"
-        binding.tvSessionUsed.text = "$used CR"
-        binding.tvSessionRemaining.text = "$remaining CR"
-
-        val progressPercent = ((remaining.coerceAtLeast(0) * 100) / planTotal).coerceIn(0, 100)
-        binding.progressSessionRemaining.progress = progressPercent
-
-        if (progressPercent < 20) {
-            binding.progressSessionRemaining.setProgressTintList(android.content.res.ColorStateList.valueOf(Color.parseColor("#238649")))
-        } else {
-            binding.progressSessionRemaining.setProgressTintList(android.content.res.ColorStateList.valueOf(Color.parseColor("#146C35")))
         }
     }
 
@@ -633,7 +599,6 @@ class StreamActivity : BaseActivity() {
         binding.tvAccountLicenseStatus.setTextColor(Color.parseColor("#2E7D32"))
         binding.tvAccountLicenseExpires.text = getLastPlanLabel()
         binding.tvAccountMemberSince.text = formatMemberSince(getPrefs().getString("account_created_at", null))
-        binding.btnAccountBuyCredits.visibility = View.GONE
         binding.tvAccountCreditsRemaining.text = "$remaining CR"
         binding.tvAccountCreditsUsed.text = "..."
 
@@ -648,11 +613,6 @@ class StreamActivity : BaseActivity() {
 
         binding.btnAccountBack.setOnClickListener {
             binding.layoutAccount.visibility = View.GONE
-        }
-
-        binding.btnAccountBuyCredits.setOnClickListener {
-            binding.layoutAccount.visibility = View.GONE
-            showStarterPackState()
         }
 
         binding.btnAccountReplayTour.setOnClickListener {
@@ -910,6 +870,8 @@ class StreamActivity : BaseActivity() {
     private fun setupListeners() {
         binding.btnLocalVideo.setOnClickListener { chooseLocalVideo() }
         binding.btnUploadLocalVideo.setOnClickListener { chooseLocalVideo() }
+        binding.btnLocalVideoMute.setOnClickListener { LocalVideoSource.toggleMute() }
+        binding.btnLocalVideoRotate.setOnClickListener { LocalVideoSource.rotate() }
         binding.btnLiveComingSoon.setOnClickListener {
             Toast.makeText(this, R.string.live_stream_coming_soon, Toast.LENGTH_SHORT).show()
         }
@@ -977,9 +939,6 @@ class StreamActivity : BaseActivity() {
         binding.btnCheckoutBack.setOnClickListener {
             showPlanSelectionState()
         }
-        binding.btnAccountBuyCredits.setOnClickListener {
-            showPlanSelectionState()
-        }
         binding.btnPaymentMinimize.setOnClickListener {
             minimizeApp()
         }
@@ -1016,7 +975,7 @@ class StreamActivity : BaseActivity() {
                         true
                     }
                     "Log out" -> {
-                        top.niunaijun.blackboxa.vcam.LocalVideoSource.stop()
+                        LocalVideoSource.stop()
                         CallMeAccount.signOut(this)
                         showAccountLogin()
                         true
@@ -1124,7 +1083,30 @@ class StreamActivity : BaseActivity() {
             openClonedAppsForVideoCall()
         }
         binding.fabDashboardTelegram.setOnClickListener { openTelegram() }
-        binding.btnDashboardBuyCredits.setOnClickListener { showPlanSelectionState() }
+    }
+
+    private fun observeLocalVideo() {
+        val preview = LocalVideoPreview(binding.localVideoPreviewFrame, binding.localVideoPreviewTexture) {
+            binding.tvLocalVideoStatus.setText(R.string.local_video_preview_error)
+        }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                try {
+                    LocalVideoSource.playback.collect { playback ->
+                        binding.localVideoPreviewControls.visibility = if (playback.playing) View.VISIBLE else View.GONE
+                        binding.btnLocalVideoMute.setText(if (playback.muted) R.string.local_video_unmute else R.string.local_video_mute)
+                        binding.tvLocalVideoStatus.text = when {
+                            playback.failed -> getString(R.string.local_video_error)
+                            playback.uri != null && !playback.playing -> getString(R.string.local_video_loading)
+                            else -> ""
+                        }
+                        preview.show(playback.uri.takeIf { playback.playing }, playback.rotation, playback.muted)
+                    }
+                } finally {
+                    preview.show(null)
+                }
+            }
+        }
     }
 
     private fun chooseLocalVideo() {
@@ -1135,16 +1117,7 @@ class StreamActivity : BaseActivity() {
         androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) DeviceActivation.withAccess(this) {
-            binding.tvLocalVideoStatus.setText(R.string.local_video_loading)
-            top.niunaijun.blackboxa.vcam.LocalVideoSource.play(applicationContext, uri) { playing ->
-                runOnUiThread {
-                    if (!isDestroyed) {
-                        binding.tvLocalVideoStatus.setText(
-                            if (playing) R.string.local_video_playing else R.string.local_video_error
-                        )
-                    }
-                }
-            }
+            LocalVideoSource.play(applicationContext, uri)
         }
     }
 

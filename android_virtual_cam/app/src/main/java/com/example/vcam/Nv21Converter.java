@@ -181,22 +181,36 @@ public final class Nv21Converter {
     }
 
     public static byte[] rotateNv21(byte[] input, int width, int height, int degrees) {
-        int normalized = ((degrees % 360) + 360) % 360;
-        if (normalized == 0) {
-            byte[] copy = new byte[Math.min(input.length, width * height * 3 / 2)];
-            System.arraycopy(input, 0, copy, 0, copy.length);
-            return copy;
-        }
-        if (normalized != 90 && normalized != 270) {
-            throw new IllegalArgumentException("Only 90/270 degree NV21 rotation is supported here");
-        }
+        byte[] output = new byte[Math.max(2, width & ~1) * Math.max(2, height & ~1) * 3 / 2];
+        rotateNv21Into(input, width, height, degrees, output);
+        return output;
+    }
 
+    public static void rotateNv21Into(byte[] input, int width, int height, int degrees, byte[] output) {
+        int normalized = ((degrees % 360) + 360) % 360;
         int safeWidth = Math.max(2, width & ~1);
         int safeHeight = Math.max(2, height & ~1);
+        int inputFrameSize = safeWidth * safeHeight;
+        if (normalized == 0) {
+            System.arraycopy(input, 0, output, 0, Math.min(input.length, inputFrameSize * 3 / 2));
+            return;
+        }
+        if (normalized == 180) {
+            for (int i = 0; i < inputFrameSize; i++) {
+                output[i] = safeRead(input, inputFrameSize - 1 - i);
+            }
+            for (int dst = inputFrameSize, src = inputFrameSize * 3 / 2 - 2; dst < inputFrameSize * 3 / 2; dst += 2, src -= 2) {
+                output[dst] = safeRead(input, src);
+                output[dst + 1] = safeRead(input, src + 1);
+            }
+            return;
+        }
+        if (normalized != 90 && normalized != 270) {
+            throw new IllegalArgumentException("NV21 rotation must be a multiple of 90 degrees");
+        }
+
         int outputWidth = safeHeight;
         int outputHeight = safeWidth;
-        int inputFrameSize = safeWidth * safeHeight;
-        byte[] output = new byte[outputWidth * outputHeight * 3 / 2];
 
         int out = 0;
         if (normalized == 90) {
@@ -235,7 +249,6 @@ public final class Nv21Converter {
                 output[dst + 1] = safeRead(input, src + 1);
             }
         }
-        return output;
     }
     public static Bitmap nv21ToBitmap(byte[] nv21, int width, int height) {
         int[] argb = new int[width * height];

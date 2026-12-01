@@ -76,6 +76,11 @@
     <string name="upload_video">Upload Video</string>
     <string name="live_stream_coming_soon">Live streaming is coming soon.</string>
     <string name="local_video_loading">Opening video?</string>
-    <string name="local_video_playing">Video is looping with sound muted.</string>
+    <string name="local_video_description">Uploaded videos loop in the virtual camera.</string>
+    <string name="local_video_preview">Local video preview</string>
+    <string name="local_video_preview_error">Could not play the video preview.</string>
+    <string name="local_video_mute">Mute</string>
+    <string name="local_video_unmute">Unmute</string>
+    <string name="local_video_rotate">Rotate 90°</string>
     <string name="local_video_error">This video could not be played. Choose a video in a format your device supports.</string>
 </resources>

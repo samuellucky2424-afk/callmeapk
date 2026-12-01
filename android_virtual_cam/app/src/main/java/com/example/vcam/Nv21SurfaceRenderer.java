@@ -266,7 +266,7 @@ public final class Nv21SurfaceRenderer {
         int safeWidth = Math.max(2, width & ~1);
         int safeHeight = Math.max(2, height & ~1);
         byte[] source = nv21;
-        int rotationDegrees = rotationForTarget(safeWidth, safeHeight, safeOutputWidth, safeOutputHeight);
+        int rotationDegrees = localVideo ? 0 : rotationForTarget(safeWidth, safeHeight, safeOutputWidth, safeOutputHeight);
         if (rotationDegrees == 90 || rotationDegrees == 270) {
             source = Nv21Converter.rotateNv21(source, safeWidth, safeHeight, rotationDegrees);
             int rotatedWidth = safeHeight;

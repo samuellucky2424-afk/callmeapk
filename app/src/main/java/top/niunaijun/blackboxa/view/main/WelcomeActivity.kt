@@ -11,6 +11,7 @@ import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.ViewModelProvider
 import top.niunaijun.blackboxa.R
+import top.niunaijun.blackboxa.data.CallMeAccount
 import top.niunaijun.blackboxa.data.StreamAuthManager
 import top.niunaijun.blackboxa.util.InjectionUtil
 import top.niunaijun.blackboxa.view.list.ListViewModel
@@ -81,10 +82,10 @@ class WelcomeActivity : AppCompatActivity() {
     private fun jump() {
         if (jumped || isFinishing) return
         jumped = true
-        if (StreamAuthManager.isLoggedIn(this)) {
-            MainActivity.start(this)
-        } else {
-            startActivity(Intent(this, StreamActivity::class.java))
+        when {
+            CallMeAccount.isAdmin(this) -> startActivity(Intent(this, AdminDashboardActivity::class.java))
+            StreamAuthManager.isLoggedIn(this) -> MainActivity.start(this)
+            else -> startActivity(Intent(this, StreamActivity::class.java))
         }
         overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
         finish()

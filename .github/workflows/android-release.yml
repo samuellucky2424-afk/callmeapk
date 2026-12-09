@@ -120,12 +120,11 @@ jobs:
         if: steps.ver.outputs.skip != 'true' && steps.ver.outputs.artifact_only != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          COMMIT_MSG: ${{ github.event.head_commit.message }}
           VNAME: ${{ steps.ver.outputs.name }}
           VCODE: ${{ steps.ver.outputs.code }}
         run: |
           {
-            echo "Android 16 support for Samsung phones, fixes for cloning apps and Google Play services, permission prompts that stay granted, and the virtual camera working in WhatsApp video calls."
+            git log -1 --format=%B
             echo
             echo "versionCode: $VCODE"
             echo "sha256: $(sha256sum CALLME.apk | awk '{print $1}')"

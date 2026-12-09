@@ -75,7 +75,7 @@ const TITLE = {...Object.fromEntries(LEGACY_NAV.flatMap(([, l]) => l)), activati
 
 function shell(inner) {
   const s = store.get() || {email: 'admin@morphly.app'};
-  return `<div class="app"><aside class="side"><div class="brand"><div class="logo">M</div><span>CALL ME Admin</span></div>
+  return `<div class="app${s.mode === 'activation' ? ' activation-dashboard' : ''}"><aside class="side"><div class="brand"><div class="logo">M</div><span>CALL ME Admin</span></div>
   ${(s.mode === 'activation' ? [['Payments', [['activations', 'Device activation']]]] : LEGACY_NAV).map(([sec, items]) => `<div class="sec">${sec}</div>${items.map(([k, l]) => `<a class="nav ${state.page === k ? 'on' : ''}" href="#${k}">${ico(k)}<span>${l}</span></a>`).join('')}`).join('')}
   </aside>
   <main class="main"><header class="top"><div class="crumb"><b>${TITLE[state.page] || ''}</b></div>

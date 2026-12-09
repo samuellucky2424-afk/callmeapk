@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import adminRoute from '../api/admin.js';
 import { handleCallMeAccount } from '../server/shared/callme-account.js';
 import { handleDeviceActivation } from '../server/shared/device-activation.js';
 import { handleActivationAdmin } from '../server/admin/activation-admin.js';
+import { handleAdminPage } from '../server/admin/pages.js';
 
 const device = 'a'.repeat(64);
 const claim = 'b'.repeat(64);
@@ -40,6 +42,9 @@ async function testActivation(t, buyerIncludesHash) {
         record = {...record,...JSON.parse(body)};
         return new Response(null,{status:204});
       }
+      const approvalFilter = path.searchParams.get('activation_approved_at');
+      if (approvalFilter === 'is.null') return Response.json(record?.status === 'pending' ? [record] : []);
+      if (approvalFilter === 'not.is.null') return Response.json(record?.activation_approved_at ? [record] : []);
       const matches = path.searchParams.get('activation_device') === 'eq.' + record?.activation_device ||
         path.searchParams.get('activation_tx_hash') === 'eq.' + record?.activation_tx_hash || path.searchParams.get('id') === 'eq.' + payment;
       value = record && matches ? [record] : [];
@@ -106,6 +111,13 @@ async function testActivation(t, buyerIncludesHash) {
   await assert.rejects(adminAction('deactivate'), {status:403});
   assert.equal((await activate('status')).key,undefined);
   authorized = true;
+  const queue = await handleActivationAdmin({
+    method:'GET', headers:{cookie:'__Host-callme_admin=' + token},
+  }, response(), '/activations');
+  assert.equal(queue.pending.length, 1);
+  assert.equal(queue.pending[0].id, payment);
+  assert.equal(queue.pending[0].activation_tx_hash, buyerIncludesHash ? transactionHash : null);
+  assert.deepEqual(queue.approved, []);
   if (!buyerIncludesHash) {
     await assert.rejects(adminAction('approve'), {status:400});
     await assert.rejects(adminAction('approve', {transactionHash:'e'.repeat(64)}), {status:409});
@@ -167,4 +179,80 @@ test('sign-up waits for email confirmation and refresh keeps the same Supabase a
   const refresh = await handleCallMeAccount({body:{action:'refresh',refreshToken:'refresh'}},response());
   assert.equal(login.userId,user);
   assert.deepEqual(refresh,login);
+});
+
+test('APK sign-in opens the dashboard only for an approved administrator', async t => {
+  for (const [name, value] of Object.entries({SUPABASE_PUBLISHABLE_KEY:'mock-public-key', SUPABASE_SERVICE_ROLE_KEY:'mock-service-key'})) {
+    const previous = process.env[name];
+    process.env[name] = value;
+    t.after(() => {
+      if (previous === undefined) delete process.env[name]; else process.env[name] = previous;
+    });
+  }
+  const adminUser = {id:admin, email:'admin@example.test', email_confirmed_at:'2026-11-30'};
+  const buyerUser = {id:user, email:'buyer@example.test', email_confirmed_at:'2026-11-30'};
+  let adminAllowed = true;
+  t.mock.method(globalThis, 'fetch', async (url, {headers, body}) => {
+    const path = new URL(url);
+    if (path.pathname === '/auth/v1/token') {
+      const identity = JSON.parse(body).email === adminUser.email ? adminUser : buyerUser;
+      return Response.json({access_token:identity === adminUser ? token : buyerToken,
+        refresh_token:'refresh', expires_in:3600, user:identity});
+    }
+    if (path.pathname === '/auth/v1/user') {
+      if (headers.Authorization === 'Bearer ' + token) return Response.json(adminUser);
+      if (headers.Authorization === 'Bearer ' + buyerToken) return Response.json(buyerUser);
+      return Response.json({}, {status:401});
+    }
+    if (path.pathname === '/rest/v1/admin_users') {
+      assert.equal(headers.apikey, 'mock-service-key');
+      return Response.json(adminAllowed && path.searchParams.get('user_id') === 'eq.' + admin
+        ? [{user_id:admin, email:adminUser.email}] : []);
+    }
+    assert.fail('Unexpected Supabase request: ' + path.pathname);
+  });
+
+  const signIn = email => handleCallMeAccount({body:{action:'login', email, password:'test-password', includeAdmin:true}}, response());
+  const adminLogin = await signIn(adminUser.email);
+  const buyerLogin = await signIn(buyerUser.email);
+  assert.equal(adminLogin.isAdmin, true);
+  assert.equal(buyerLogin.isAdmin, false);
+
+  function httpResponse() {
+    return {...response(), headers:{}, setHeader(key, value) { this.headers[key] = value; },
+      json(body) { this.body = body; }, end(body) { this.body = body; }};
+  }
+  async function exchange(accessToken, headers = {}) {
+    const res = httpResponse();
+    await adminRoute({method:'POST', url:'/api/admin.js?path=app-session', query:{path:'app-session'},
+      headers:{'x-morphly-admin':'1', ...(accessToken ? {authorization:'Bearer ' + accessToken} : {}), ...headers}}, res);
+    return res;
+  }
+  for (const [accessToken, status] of [[null,401], ['invalid-token-that-is-long-enough',401], [buyerLogin.accessToken,403]]) {
+    const rejected = await exchange(accessToken);
+    assert.equal(rejected.code, status);
+    assert.equal(rejected.headers['Set-Cookie'], undefined);
+  }
+  const missingCsrf = await exchange(adminLogin.accessToken, {'x-morphly-admin':undefined});
+  assert.equal(missingCsrf.code, 403);
+  assert.equal(missingCsrf.headers['Set-Cookie'], undefined);
+
+  const session = await exchange(adminLogin.accessToken);
+  assert.equal(session.code, 200);
+  assert.deepEqual(session.body, {uid:admin, email:adminUser.email, mode:'activation'});
+  const setCookie = session.headers['Set-Cookie'];
+  assert.match(setCookie, /^__Host-callme_admin=[\w.-]+; Path=\/; HttpOnly; Secure; SameSite=Strict; Max-Age=3600$/);
+  const headers = {cookie:setCookie.split(';')[0]};
+  const page = httpResponse();
+  await handleAdminPage('dashboard', {method:'GET', headers}, page);
+  assert.equal(page.code, 200);
+  assert.match(page.body, /data-page="dashboard"/);
+
+  adminAllowed = false;
+  const revokedPage = httpResponse();
+  await handleAdminPage('dashboard', {method:'GET', headers}, revokedPage);
+  assert.equal(revokedPage.code, 403);
+  const revokedSession = await exchange(adminLogin.accessToken);
+  assert.equal(revokedSession.code, 403);
+  assert.equal(revokedSession.headers['Set-Cookie'], undefined);
 });

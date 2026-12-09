@@ -1,30 +1,34 @@
 import {activationKey, isApproved, normalizedHash} from '../shared/device-activation.js';
 import {checkCsrf} from './firestore-admin.js';
+import {findCallMeAdmin} from '../shared/callme-account.js';
 import {fail, supabase} from '../shared/callme-supabase.js';
 
 const COOKIE = '__Host-callme_admin';
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
+const sessionToken = /^[\w.-]{20,3800}$/;
 
 const cookie = (res, token, age) => res.setHeader('Set-Cookie',
   `${COOKIE}=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${age}`);
 
 async function adminAccount(user) {
-  if (!uuid.test(user?.id || '') || !user.email || !user.email_confirmed_at) fail('Administrator access required', 403);
-  const records = await supabase('/rest/v1/admin_users?select=user_id,email&user_id=eq.' + user.id + '&limit=1');
-  const email = user.email.toLowerCase();
-  if (records[0]?.email?.toLowerCase() !== email) fail('Administrator access required', 403);
-  return { uid:user.id, email, mode:'activation' };
+  const admin = await findCallMeAdmin(user);
+  if (!admin) fail('Administrator access required', 403);
+  return admin;
 }
 
 export async function requireActivationAdmin(req) {
   const session = String(req.headers?.cookie || '').split(';').map(value => value.trim())
     .find(value => value.startsWith(COOKIE + '='))?.slice(COOKIE.length + 1);
-  if (!session || !/^[\w.-]{20,3800}$/.test(session)) fail('Authentication required', 401);
+  return verifyAdminSession(session);
+}
+
+async function verifyAdminSession(session) {
+  if (!session || !sessionToken.test(session)) fail('Authentication required', 401);
   let user;
   try {
     user = await supabase('/auth/v1/user', { token:session });
   } catch (error) {
-    if ([401,403].includes(error.upstreamStatus)) fail('Authentication required', 401);
+    if ([400,401,403].includes(error.upstreamStatus)) fail('Authentication required', 401);
     throw error;
   }
   return adminAccount(user);
@@ -45,8 +49,15 @@ export async function handleActivationAdmin(req, res, path) {
       throw error;
     }
     const admin = await adminAccount(session.user);
-    if (!/^[\w.-]{20,3800}$/.test(session.access_token || '')) fail('Unable to start admin session', 503);
+    if (!sessionToken.test(session.access_token || '')) fail('Unable to start admin session', 503);
     cookie(res, session.access_token, Math.min(3600, Number(session.expires_in) || 3600));
+    return admin;
+  }
+
+  if (req.method === 'POST' && path === '/app-session') {
+    const token = /^Bearer ([\w.-]+)$/i.exec(req.headers?.authorization || '')?.[1];
+    const admin = await verifyAdminSession(token);
+    cookie(res, token, 3600);
     return admin;
   }
 

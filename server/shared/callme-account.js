@@ -1,5 +1,14 @@
 import {fail, supabase} from './callme-supabase.js';
 
+const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
+
+export async function findCallMeAdmin(user) {
+  if (!uuid.test(user?.id || '') || !user.email || !user.email_confirmed_at) return null;
+  const records = await supabase('/rest/v1/admin_users?select=user_id,email&user_id=eq.' + user.id + '&limit=1');
+  const email = user.email.toLowerCase();
+  return records[0]?.email?.toLowerCase() === email ? {uid:user.id, email, mode:'activation'} : null;
+}
+
 export async function requireCallMeAccount(req) {
   const token = /^Bearer ([\w.-]+)$/i.exec(req.headers?.authorization || '')?.[1];
   if (!token) fail('Please sign in to CALL ME.', 401);
@@ -14,7 +23,7 @@ export async function requireCallMeAccount(req) {
 }
 
 export async function handleCallMeAccount(req, res) {
-  const {action, email, password, refreshToken} = req.body || {};
+  const {action, email, password, refreshToken, includeAdmin} = req.body || {};
   try {
     let response;
     if (action === 'refresh') {
@@ -37,6 +46,7 @@ export async function handleCallMeAccount(req, res) {
     return res.json({
       accessToken:response.access_token, refreshToken:response.refresh_token,
       expiresIn:response.expires_in, userId:response.user.id, email:response.user.email,
+      ...(includeAdmin === true && action !== 'refresh' ? {isAdmin:Boolean(await findCallMeAdmin(response.user))} : {}),
     });
   } catch (error) {
     if (error.status && error.status < 500) return res.status(error.status).json({error:error.message});

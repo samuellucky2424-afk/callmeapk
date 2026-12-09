@@ -120,7 +120,7 @@ internal object DeviceActivation {
         MaterialAlertDialogBuilder(activity)
             .setTitle("Bitcoin activation payment")
             .setView(view)
-            .setPositiveButton("I have paid") { _, _ -> submitPayment(activity, method) }
+            .setPositiveButton("I have made payment") { _, _ -> submitPayment(activity, method) }
             .setNeutralButton("Copy address") { _, _ ->
                 copy(activity, "Bitcoin address", address)
                 paymentDetails(activity, method)
@@ -131,7 +131,7 @@ internal object DeviceActivation {
         val details = JSONObject().put("paymentMethod", method.getString("id"))
         request(activity, "submit", details = details) {
             MaterialAlertDialogBuilder(activity).setTitle("Payment submitted")
-                .setMessage("An admin will verify the transfer. Your activation key will appear when you next open CALL ME after approval.")
+                .setMessage("Your payment was sent to the admin for review. After approval, your activation key will appear the next time you open CALL ME.")
                 .setPositiveButton("OK", null).show()
         }
     }

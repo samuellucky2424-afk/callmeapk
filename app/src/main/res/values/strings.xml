@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">CALL ME</string>
+    <string name="admin_loading">Loading admin dashboard</string>
+    <string name="admin_load_error">Could not open the admin dashboard.</string>
+    <string name="admin_retry">Try again</string>
+    <string name="admin_sign_out">Sign out</string>
     <string name="choose">Choose</string>
     <string name="choose_app">Choose App</string>
     <string name="installed_app">Installed App</string>

@@ -69,3 +69,12 @@ input.f,select.f,textarea.f{border:1px solid var(--line);border-radius:16px;padd
 
 .activation-key{width:min(550px,90vw);margin:auto;border:1px solid var(--line)}
 .activation-key input{margin:8px 0 12px}
+
+@media (max-width: 600px) {
+  .activation-dashboard { display: block; }
+  .activation-dashboard .side, .activation-dashboard .avatar { display: none; }
+  .activation-dashboard .top { gap: 8px; padding: 12px; }
+  .activation-dashboard .crumb { flex: 1; }
+  .activation-dashboard .top .btn { flex: none; }
+  .activation-dashboard .content { padding: 16px 12px 32px; }
+}

@@ -158,8 +158,10 @@ class StreamActivity : BaseActivity() {
     ) { result ->
         authInProgress = false
         if (result.resultCode == RESULT_OK) {
-            showDashboardState()
-            DeviceActivation.checkOnOpen(this)
+            if (!openAdminDashboard()) {
+                showDashboardState()
+                DeviceActivation.checkOnOpen(this)
+            }
         } else finish()
     }
 
@@ -178,9 +180,16 @@ class StreamActivity : BaseActivity() {
         authInProgress = savedInstanceState?.getBoolean("authInProgress") == true
         if (CallMeAccount.userId(this) == null) {
             showAccountLogin()
-        } else if (!handlePaymentReturn(intent)) {
+        } else if (!openAdminDashboard() && !handlePaymentReturn(intent)) {
             showDashboardState()
         }
+    }
+
+    private fun openAdminDashboard(): Boolean {
+        if (!CallMeAccount.isAdmin(this)) return false
+        startActivity(Intent(this, AdminDashboardActivity::class.java))
+        finish()
+        return true
     }
 
     internal fun showAccountLogin() {
@@ -197,6 +206,7 @@ class StreamActivity : BaseActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (isFinishing || CallMeAccount.isAdmin(this)) return
         DeviceActivation.checkOnOpen(this)
         (pendingCheckoutTxRef ?: getPrefs().getString("pending_tx_ref", null))?.let { ref ->
             if (checkoutDialog?.isShowing != true && StreamAuthManager.isLoggedIn(this)) {
@@ -218,7 +228,8 @@ class StreamActivity : BaseActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (CallMeAccount.userId(this) == null) showAccountLogin() else handlePaymentReturn(intent)
+        if (CallMeAccount.userId(this) == null) showAccountLogin()
+        else if (!openAdminDashboard()) handlePaymentReturn(intent)
     }
 
     override fun onStart() {

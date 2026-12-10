@@ -86,6 +86,7 @@ jobs:
           echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/morphly-release.p12"
 
       - name: Build release APK
+        id: signed_apk
         if: steps.ver.outputs.skip != 'true'
         env:
           MORPHLY_KEYSTORE_FILE: ${{ runner.temp }}/morphly-release.p12
@@ -141,4 +142,13 @@ jobs:
             echo "sha256: $(sha256sum CALLME.apk | awk '{print $1}')"
           } > notes.md
           gh release create "v$VNAME" "CALLME-v$VNAME.apk" CALLME.apk \
-            --title "CALL ME v$VNAME" --notes-file notes.md --target "$GITHUB_SHA" --latest --draft=false --prerelease=false
+            --verify-tag --title "CALL ME v$VNAME" --notes-file notes.md --latest --draft=false --prerelease=false
+
+      - name: Preserve verified APK if publishing fails
+        if: failure() && steps.signed_apk.outcome == 'success' && steps.ver.outputs.artifact_only != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: callme-v${{ steps.ver.outputs.name }}-signed
+          path: CALLME.apk
+          if-no-files-found: error
+          retention-days: 14
